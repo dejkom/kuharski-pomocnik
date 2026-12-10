@@ -259,12 +259,29 @@ class KuharskiLLMAPI(llm.API):
     async def async_get_api_instance(
         self, llm_context: llm.LLMContext
     ) -> llm.APIInstance:
-        """Return API instance with tools and instructions."""
+        """Return API instance with tools and live active-recipe instructions."""
+        live_context = "Trenutno na tablici ni izbranega recepta."
+        try:
+            manager = _get_manager(self.hass)
+            recipe = manager.active_recipe
+            if recipe and recipe.get("steps"):
+                live_context = (
+                    f"Trenutno aktivni recept na tablici je '{recipe['title']}' "
+                    f"(korak {manager.current_step + 1} od {len(recipe['steps'])})."
+                )
+        except ValueError:
+            pass
+
         return llm.APIInstance(
             api=self,
             api_prompt=(
+                f"{live_context}\n"
                 "Uporabi orodja Kuharski pomočnik, ko uporabnik išče recepte, kuha po korakih, "
                 "sprašuje po sestavinah ali želi nastaviti kuharski časovnik.\n"
+                "Uporabnik lahko recept ali korak kadarkoli ročno zamenja na tablici. Nikoli se ne "
+                "zanašaj na prejšnji recept iz zgodovine pogovora — za 'naslednji korak', "
+                "'prejšnji korak', 'trenutni korak' ali 'sestavine' VEDNO pokliči ustrezno orodje "
+                "in uporabi recept, ki ga vrne orodje.\n"
                 "Ko vrneš korak, ki vsebuje 'suggested_timers', uporabniku preberi korak in ga "
                 "vedno prijazno vprašaj, ali želi zagnati predlagani časovnik (npr. 'Ta korak traja "
                 "2 minuti, naj zaženem časovnik?'). Če potrdi, pokliči kuharski_start_cooking_timer."

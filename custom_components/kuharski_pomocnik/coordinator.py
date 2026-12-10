@@ -121,13 +121,15 @@ class KuharskiManager:
         recipe_id = url_or_id.rstrip("/").rsplit("/", 1)[-1]
         existing = self.saved_recipes.get(recipe_id)
 
-        session = async_get_clientsession(self.hass)
-        recipe = await async_fetch_recipe(session, url_or_id)
-        recipe["pinned"] = bool(existing.get("pinned")) if existing else False
-        recipe["meal_slot"] = existing.get("meal_slot") if existing else None
-        recipe["saved_at"] = dt_util.utcnow().isoformat()
-
-        self.saved_recipes[recipe["id"]] = recipe
+        if existing and existing.get("steps"):
+            recipe = existing
+        else:
+            session = async_get_clientsession(self.hass)
+            recipe = await async_fetch_recipe(session, url_or_id)
+            recipe["pinned"] = bool(existing.get("pinned")) if existing else False
+            recipe["meal_slot"] = existing.get("meal_slot") if existing else None
+            recipe["saved_at"] = dt_util.utcnow().isoformat()
+            self.saved_recipes[recipe["id"]] = recipe
         self.active_recipe_id = recipe["id"]
         self.current_step = 0
         self.checked_ingredients = []
@@ -311,7 +313,7 @@ class KuharskiManager:
         return removed
 
     async def async_speak_current_step(self) -> None:
-        """Speak the current recipe step on the configured voice satellite."""
+        """Speak the current recipe step directly on the satellite's media player (no overlay)."""
         satellite = self.notify_satellite
         if not satellite:
             raise ValueError("Glasovni satelit za obvestila ni nastavljen.")
@@ -319,6 +321,41 @@ class KuharskiManager:
         if not recipe or not recipe.get("steps"):
             raise ValueError("Trenutno ni izbranega recepta.")
         step_text = recipe["steps"][self.current_step]["text"]
+
+        slug = satellite.split(".", 1)[1] if "." in satellite else satellite
+        media_player_id = f"media_player.{slug}"
+
+        if self.hass.states.get(media_player_id) and self.hass.services.has_service("tts", "speak"):
+            if self.hass.states.get("tts.piper"):
+                await self.hass.services.async_call(
+                    "tts",
+                    "speak",
+                    {
+                        "entity_id": "tts.piper",
+                        "media_player_entity_id": media_player_id,
+                        "message": step_text,
+                        "language": "sl_SI",
+                        "options": {"voice": "sl_SI-artur-medium"},
+                        "cache": True,
+                    },
+                    blocking=False,
+                )
+                return
+            tts_entities = self.hass.states.async_entity_ids("tts")
+            if tts_entities:
+                await self.hass.services.async_call(
+                    "tts",
+                    "speak",
+                    {
+                        "entity_id": tts_entities[0],
+                        "media_player_entity_id": media_player_id,
+                        "message": step_text,
+                        "cache": True,
+                    },
+                    blocking=False,
+                )
+                return
+
         await self.hass.services.async_call(
             "assist_satellite",
             "announce",
