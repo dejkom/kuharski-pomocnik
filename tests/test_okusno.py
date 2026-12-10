@@ -50,6 +50,10 @@ def test_extract_timers() -> None:
     assert len(t4) == 1
     assert t4[0]["seconds"] == 3600
 
+    t5 = okusno.extract_timers_from_step("Dobiti moramo maso, ki jo pustimo počivati 15-20 minut.")
+    assert len(t5) == 1
+    assert t5[0]["label"] == "Pustimo počivati 15-20 minut"
+
 
 async def test_live_okusno() -> None:
     if aiohttp is not None:

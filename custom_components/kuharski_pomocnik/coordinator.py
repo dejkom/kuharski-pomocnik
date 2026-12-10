@@ -18,6 +18,7 @@ from homeassistant.util import dt as dt_util
 from .const import (
     CONF_NOTIFY_SATELLITE,
     CONF_TODO_ENTITY,
+    EVENT_SEARCH,
     EVENT_TIMER_FINISHED,
     MEAL_SLOTS,
     SIGNAL_UPDATE,
@@ -42,6 +43,9 @@ class KuharskiManager:
         self.checked_ingredients: list[int] = []
         self.active_timers: dict[str, dict[str, Any]] = {}
         self._timer_unsubs: dict[str, Any] = {}
+        self.last_search_query: str = ""
+        self.last_search_results: list[dict[str, Any]] = []
+        self.last_action: str | None = None
         self.updated_at: str = dt_util.utcnow().isoformat()
 
     @property
@@ -102,7 +106,15 @@ class KuharskiManager:
     async def async_search(self, query: str) -> list[dict[str, Any]]:
         """Search recipes on okusno.je."""
         session = async_get_clientsession(self.hass)
-        return await async_search_recipes(session, query)
+        results = await async_search_recipes(session, query)
+        self.last_search_query = query.strip()
+        self.last_search_results = results
+        self.last_action = "search"
+        self.hass.bus.async_fire(
+            EVENT_SEARCH, {"query": self.last_search_query, "count": len(results)}
+        )
+        self._notify_update()
+        return results
 
     async def async_load_recipe(self, url_or_id: str) -> dict[str, Any]:
         """Fetch a recipe (or reuse saved), set it active, and reset step."""
@@ -119,6 +131,7 @@ class KuharskiManager:
         self.active_recipe_id = recipe["id"]
         self.current_step = 0
         self.checked_ingredients = []
+        self.last_action = "load_recipe"
         await self.async_save()
         return recipe
 
@@ -136,6 +149,7 @@ class KuharskiManager:
             return None
         max_idx = len(recipe["steps"]) - 1
         self.current_step = max(0, min(int(step_index), max_idx))
+        self.last_action = "step"
         await self.async_save()
         return recipe["steps"][self.current_step]
 
@@ -198,14 +212,41 @@ class KuharskiManager:
     async def async_start_timer(
         self, seconds: int, label: str, step_index: int | None = None
     ) -> dict[str, Any]:
-        """Start a cooking timer and schedule completion notification."""
+        """Start a cooking timer (via voice_satellite if configured, else internal)."""
         duration = max(1, int(seconds))
+        clean_label = label.strip() or "Kuharski časovnik"
+
+        satellite = self.notify_satellite
+        if satellite and self.hass.services.has_service("voice_satellite", "start_timer"):
+            hours = duration // 3600
+            minutes = (duration % 3600) // 60
+            secs = duration % 60
+            await self.hass.services.async_call(
+                "voice_satellite",
+                "start_timer",
+                {
+                    "entity_id": satellite,
+                    "name": clean_label,
+                    "hours": hours,
+                    "minutes": minutes,
+                    "seconds": secs,
+                },
+                blocking=True,
+            )
+            return {
+                "id": "voice_satellite",
+                "label": clean_label,
+                "duration_sec": duration,
+                "backend": "voice_satellite",
+                "satellite": satellite,
+            }
+
         timer_id = uuid.uuid4().hex[:8]
         ends_at = dt_util.utcnow() + timedelta(seconds=duration)
 
         timer_obj = {
             "id": timer_id,
-            "label": label.strip() or "Kuharski časovnik",
+            "label": clean_label,
             "duration_sec": duration,
             "ends_at": ends_at.isoformat(),
             "step_index": step_index,
@@ -269,14 +310,28 @@ class KuharskiManager:
             self._notify_update()
         return removed
 
-    async def async_add_ingredients_to_todo(
-        self, todo_entity_id: str | None = None
-    ) -> int:
-        """Add unchecked ingredients of the active recipe to a HA todo list."""
+    async def async_speak_current_step(self) -> None:
+        """Speak the current recipe step on the configured voice satellite."""
+        satellite = self.notify_satellite
+        if not satellite:
+            raise ValueError("Glasovni satelit za obvestila ni nastavljen.")
         recipe = self.active_recipe
-        if not recipe:
+        if not recipe or not recipe.get("steps"):
             raise ValueError("Trenutno ni izbranega recepta.")
+        step_text = recipe["steps"][self.current_step]["text"]
+        await self.hass.services.async_call(
+            "assist_satellite",
+            "announce",
+            {"entity_id": satellite, "message": step_text},
+            blocking=False,
+        )
 
+    async def async_add_ingredients_to_todo(
+        self,
+        todo_entity_id: str | None = None,
+        items: list[str] | None = None,
+    ) -> int:
+        """Add unchecked ingredients (or explicit items) to a HA todo list."""
         target = todo_entity_id or self.todo_entity
         if not target:
             todo_states = self.hass.states.async_entity_ids("todo")
@@ -284,10 +339,20 @@ class KuharskiManager:
                 raise ValueError("V Home Assistantu ni najdenega nakupovalnega seznama (todo).")
             target = todo_states[0]
 
+        if items is not None:
+            to_add = [str(i).strip() for i in items if str(i).strip()]
+        else:
+            recipe = self.active_recipe
+            if not recipe:
+                raise ValueError("Trenutno ni izbranega recepta.")
+            to_add = [
+                ing
+                for idx, ing in enumerate(recipe.get("ingredients") or [])
+                if idx not in self.checked_ingredients
+            ]
+
         added = 0
-        for idx, ing in enumerate(recipe.get("ingredients") or []):
-            if idx in self.checked_ingredients:
-                continue
+        for ing in to_add:
             await self.hass.services.async_call(
                 "todo",
                 "add_item",
@@ -305,6 +370,10 @@ class KuharskiManager:
             "current_step": self.current_step,
             "checked_ingredients": self.checked_ingredients,
             "active_timers": list(self.active_timers.values()),
+            "last_search_query": self.last_search_query,
+            "last_search_results": self.last_search_results,
+            "last_action": self.last_action,
+            "notify_satellite": self.notify_satellite,
             "updated_at": self.updated_at,
         }
 

@@ -52,7 +52,12 @@ class SearchRecipesTool(llm.Tool):
         results = await manager.async_search(tool_input.tool_args["query"])
         return {
             "results": [
-                {"title": r["title"], "url": r["url"], "category": r.get("category", "")}
+                {
+                    "title": r["title"],
+                    "url": r["url"],
+                    "category": r.get("category", ""),
+                    "image": r.get("image", ""),
+                }
                 for r in results[:5]
             ]
         }

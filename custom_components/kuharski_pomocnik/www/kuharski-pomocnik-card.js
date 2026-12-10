@@ -16,6 +16,33 @@ function escapeHtml(str) {
     .replace(/'/g, "&#39;");
 }
 
+function parseBaseServings(raw) {
+  const m = String(raw || "").match(/(\d+(?:[.,]\d+)?)/);
+  if (!m) return null;
+  const val = parseFloat(m[1].replace(",", "."));
+  return val > 0 ? val : null;
+}
+
+function formatScaledNum(n) {
+  const rounded = Math.round(n * 100) / 100;
+  return Number.isInteger(rounded) ? String(rounded) : String(rounded).replace(/\.?0+$/, "");
+}
+
+function scaleIngredient(raw, factor) {
+  if (!factor || Math.abs(factor - 1) < 0.001) return raw;
+  return String(raw).replace(
+    /^(\d+(?:[.,]\d+)?)(?:\s*[-–]\s*(\d+(?:[.,]\d+)?))?(\s+)/,
+    (_, n1, n2, ws) => {
+      const s1 = formatScaledNum(parseFloat(n1.replace(",", ".")) * factor);
+      if (n2) {
+        const s2 = formatScaledNum(parseFloat(n2.replace(",", ".")) * factor);
+        return `${s1}-${s2}${ws}`;
+      }
+      return `${s1}${ws}`;
+    }
+  );
+}
+
 function formatIngredient(raw) {
   const match = raw.match(/^([\d.,/]+\s*(?:g|kg|ml|dl|l|žlic[aei]?|žličk[aei]?|kos[a-zčšž]*|ščepec|ščepca)?)\s+(.+)$/i);
   if (match) {
@@ -51,8 +78,13 @@ class KuharskiPomocnikCard extends HTMLElement {
     this._error = null;
     this._toast = null;
     this._showAllSteps = false;
+    this._showCustomTimer = false;
+    this._servingsOverride = null;
+    this._servingsRecipeId = null;
     this._lastUpdatedAt = null;
+    this._lastHandledUpdatedAt = null;
     this._tickInterval = null;
+    this._wakeLock = null;
   }
 
   static getStubConfig() {
@@ -88,6 +120,34 @@ class KuharskiPomocnikCard extends HTMLElement {
       clearInterval(this._tickInterval);
       this._tickInterval = null;
     }
+    this._releaseWakeLock();
+  }
+
+  async _syncWakeLock() {
+    const shouldLock = this._view === "cook" && Boolean(this._getActiveRecipe());
+    if (shouldLock && !this._wakeLock && navigator.wakeLock?.request) {
+      try {
+        this._wakeLock = await navigator.wakeLock.request("screen");
+        this._wakeLock.addEventListener("release", () => {
+          this._wakeLock = null;
+        });
+      } catch (_err) {
+        // Ignore wakeLock permission errors
+      }
+    } else if (!shouldLock && this._wakeLock) {
+      await this._releaseWakeLock();
+    }
+  }
+
+  async _releaseWakeLock() {
+    if (this._wakeLock) {
+      try {
+        await this._wakeLock.release();
+      } catch (_err) {
+        // Ignore
+      }
+      this._wakeLock = null;
+    }
   }
 
   getCardSize() {
@@ -119,10 +179,27 @@ class KuharskiPomocnikCard extends HTMLElement {
     try {
       const data = await this._ws("kuharski_pomocnik/get_state");
       if (data) {
-        const hadActive = Boolean(this._state?.active_recipe_id);
+        const isNewUpdate =
+          this._lastHandledUpdatedAt &&
+          data.updated_at &&
+          data.updated_at !== this._lastHandledUpdatedAt;
+        this._lastHandledUpdatedAt = data.updated_at || null;
         this._state = data;
-        if (!hadActive && data.active_recipe_id && this._view === "today") {
-          // Stay on today unless user switches, or keep current view
+
+        if (data.active_recipe_id && data.active_recipe_id !== this._servingsRecipeId) {
+          this._servingsRecipeId = data.active_recipe_id;
+          this._servingsOverride = null;
+        }
+
+        if (isNewUpdate) {
+          if (data.last_action === "search" && (data.last_search_results || []).length) {
+            this._searchQuery = data.last_search_query || "";
+            this._searchResults = data.last_search_results || [];
+            this._view = "recipes";
+            this._recipeMode = "search";
+          } else if (data.last_action === "load_recipe" && data.active_recipe_id) {
+            this._view = "cook";
+          }
         }
         this._render();
       }
@@ -218,14 +295,20 @@ class KuharskiPomocnikCard extends HTMLElement {
   }
 
   async _startTimer(seconds, label, stepIndex = null) {
-    const state = await this._ws("kuharski_pomocnik/start_timer", {
-      seconds,
-      label,
-      step_index: stepIndex,
-    });
-    if (state) {
-      this._state = state;
-      this._showToast(`Časovnik zagnan: ${label}`);
+    try {
+      const state = await this._ws("kuharski_pomocnik/start_timer", {
+        seconds,
+        label,
+        step_index: stepIndex,
+      });
+      if (state) {
+        this._state = state;
+        const satMsg = state.notify_satellite ? " na satelitu" : "";
+        this._showToast(`Časovnik zagnan${satMsg}: ${label}`);
+        this._render();
+      }
+    } catch (err) {
+      this._error = err?.message || "Zagon časovnika ni uspel.";
       this._render();
     }
   }
@@ -238,9 +321,27 @@ class KuharskiPomocnikCard extends HTMLElement {
     }
   }
 
+  async _speakStep() {
+    try {
+      await this._ws("kuharski_pomocnik/speak_step", {});
+      this._showToast("Berem korak na satelitu...");
+    } catch (err) {
+      this._error = err?.message || "Branje koraka ni uspelo.";
+      this._render();
+    }
+  }
+
   async _addToTodo() {
     try {
-      const res = await this._ws("kuharski_pomocnik/add_to_todo", {});
+      const recipe = this._getActiveRecipe();
+      const base = parseBaseServings(recipe?.servings);
+      const factor = base && this._servingsOverride ? this._servingsOverride / base : 1;
+      const checked = new Set(this._state?.checked_ingredients || []);
+      const items = (recipe?.ingredients || [])
+        .filter((_, idx) => !checked.has(idx))
+        .map((ing) => scaleIngredient(ing, factor));
+
+      const res = await this._ws("kuharski_pomocnik/add_to_todo", { items });
       this._showToast(`Dodano na nakupovalni seznam: ${res?.added ?? 0} sestavin.`);
     } catch (err) {
       this._error = err?.message || "Dodajanje na seznam ni uspelo.";
@@ -729,6 +830,7 @@ class KuharskiPomocnikCard extends HTMLElement {
     `;
 
     this._bindEvents();
+    this._syncWakeLock();
   }
 
   _renderToday(state, todayStr) {
@@ -816,6 +918,22 @@ class KuharskiPomocnikCard extends HTMLElement {
                  ${QUICK_CHIPS.map((c) => `<button class="chip" data-quick="${escapeHtml(c)}">${escapeHtml(c)}</button>`).join("")}
                </div>
              </div>`
+          : this._recipeMode === "search"
+          ? `<div class="grid">
+               ${items
+                 .map(
+                   (r) => `
+                   <div class="tile" data-open-url="${escapeHtml(r.url)}">
+                     <div class="tile-img-wrap">
+                       ${r.image ? `<img src="${escapeHtml(r.image)}" alt="${escapeHtml(r.title)}" loading="lazy" />` : ""}
+                       ${r.category ? `<span class="meal-pill" style="color: var(--kp-accent);">${escapeHtml(r.category)}</span>` : ""}
+                     </div>
+                     <div class="tile-title">${escapeHtml(r.title)}</div>
+                   </div>
+                 `
+                 )
+                 .join("")}
+             </div>`
           : `<div class="list">
               ${items
                 .map(
@@ -826,11 +944,7 @@ class KuharskiPomocnikCard extends HTMLElement {
                       <div class="list-title">${escapeHtml(r.title)}</div>
                       <div class="list-meta">${escapeHtml(r.category || "Recept")} · okusno.je</div>
                     </div>
-                    ${
-                      this._recipeMode === "saved"
-                        ? `<button class="icon-btn" data-pin-id="${escapeHtml(r.id)}" title="Pripni">${r.pinned ? "★" : "☆"}</button>`
-                        : ""
-                    }
+                    <button class="icon-btn" data-pin-id="${escapeHtml(r.id)}" title="Pripni">${r.pinned ? "★" : "☆"}</button>
                   </div>
                 `
                 )
@@ -856,6 +970,9 @@ class KuharskiPomocnikCard extends HTMLElement {
     const curStep = steps[curIdx];
     const pct = steps.length ? Math.round(((curIdx + 1) / steps.length) * 100) : 0;
     const checked = new Set(state.checked_ingredients || []);
+    const baseServings = parseBaseServings(recipe.servings);
+    const activeServings = this._servingsOverride || baseServings;
+    const scaleFactor = baseServings && activeServings ? activeServings / baseServings : 1;
 
     return `
       <div class="cook-header">
@@ -865,7 +982,18 @@ class KuharskiPomocnikCard extends HTMLElement {
           <div class="cook-meta-row">
             ${recipe.prep_minutes ? `<span>🍴 ${recipe.prep_minutes} min</span>` : ""}
             ${recipe.cook_minutes ? `<span>🔥 ${recipe.cook_minutes} min</span>` : ""}
-            ${recipe.servings ? `<span>👥 ${escapeHtml(recipe.servings)}</span>` : ""}
+            ${
+              baseServings
+                ? `<span style="display: inline-flex; align-items: center; gap: 6px;">
+                     👥
+                     <button class="pill-toggle" id="kp-serv-dec" style="padding: 2px 8px;">-</button>
+                     <strong>${activeServings}</strong>
+                     <button class="pill-toggle" id="kp-serv-inc" style="padding: 2px 8px;">+</button>
+                   </span>`
+                : recipe.servings
+                ? `<span>👥 ${escapeHtml(recipe.servings)}</span>`
+                : ""
+            }
           </div>
           <div class="cook-actions">
             <button class="pill-toggle ${recipe.pinned ? "active" : ""}" data-pin-id="${escapeHtml(recipe.id)}">${recipe.pinned ? "★ Pripeto" : "☆ Pripni"}</button>
@@ -887,7 +1015,7 @@ class KuharskiPomocnikCard extends HTMLElement {
             ${(recipe.ingredients || [])
               .map(
                 (ing, idx) =>
-                  `<div class="ing-item ${checked.has(idx) ? "checked" : ""}" data-ing-idx="${idx}">${formatIngredient(ing)}</div>`
+                  `<div class="ing-item ${checked.has(idx) ? "checked" : ""}" data-ing-idx="${idx}">${formatIngredient(scaleIngredient(ing, scaleFactor))}</div>`
               )
               .join("")}
           </div>
@@ -895,11 +1023,25 @@ class KuharskiPomocnikCard extends HTMLElement {
         </div>
 
         <div class="panel">
-          <div style="display: flex; justify-content: space-between; align-items: center;">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
             <span class="section-label">Postopek · Korak ${steps.length ? curIdx + 1 : 0} / ${steps.length}</span>
-            <button class="pill-toggle" id="kp-toggle-all-steps">${this._showAllSteps ? "Skrij vse" : "Vsi koraki"}</button>
+            <div style="display: flex; gap: 6px;">
+              <button class="pill-toggle" id="kp-speak-step" title="Preberi korak na satelitu">🔊 Preberi</button>
+              <button class="pill-toggle" id="kp-toggle-custom-timer">+ Timer</button>
+              <button class="pill-toggle" id="kp-toggle-all-steps">${this._showAllSteps ? "Skrij vse" : "Vsi koraki"}</button>
+            </div>
           </div>
           <div class="progress-track"><div class="progress-fill" style="width: ${pct}%;"></div></div>
+
+          ${
+            this._showCustomTimer
+              ? `<form class="search-bar" id="kp-custom-timer-form" style="margin-bottom: 12px;">
+                   <input class="search-input" id="kp-ct-min" type="number" min="1" max="240" value="5" style="max-width: 80px;" />
+                   <input class="search-input" id="kp-ct-label" type="text" placeholder="Oznaka (npr. Pečenje)" />
+                   <button class="btn-primary" type="submit">Zaženi</button>
+                 </form>`
+              : ""
+          }
 
           ${
             curStep
@@ -1035,6 +1177,35 @@ class KuharskiPomocnikCard extends HTMLElement {
     });
 
     root.getElementById("kp-add-todo")?.addEventListener("click", () => this._addToTodo());
+
+    root.getElementById("kp-serv-dec")?.addEventListener("click", () => {
+      const base = parseBaseServings(this._getActiveRecipe()?.servings) || 4;
+      const cur = this._servingsOverride || base;
+      this._servingsOverride = Math.max(1, cur - 1);
+      this._render();
+    });
+
+    root.getElementById("kp-serv-inc")?.addEventListener("click", () => {
+      const base = parseBaseServings(this._getActiveRecipe()?.servings) || 4;
+      const cur = this._servingsOverride || base;
+      this._servingsOverride = Math.min(24, cur + 1);
+      this._render();
+    });
+
+    root.getElementById("kp-speak-step")?.addEventListener("click", () => this._speakStep());
+
+    root.getElementById("kp-toggle-custom-timer")?.addEventListener("click", () => {
+      this._showCustomTimer = !this._showCustomTimer;
+      this._render();
+    });
+
+    root.getElementById("kp-custom-timer-form")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const mins = Number(root.getElementById("kp-ct-min")?.value || 5);
+      const lbl = (root.getElementById("kp-ct-label")?.value || "").trim() || `${mins} min`;
+      this._showCustomTimer = false;
+      this._startTimer(Math.max(1, Math.round(mins * 60)), lbl, this._state?.current_step ?? null);
+    });
 
     root.getElementById("kp-toggle-all-steps")?.addEventListener("click", () => {
       this._showAllSteps = !this._showAllSteps;

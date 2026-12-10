@@ -257,6 +257,7 @@ def _async_register_ws(hass: HomeAssistant) -> None:
         {
             vol.Required("type"): f"{DOMAIN}/add_to_todo",
             vol.Optional("todo_entity"): vol.Any(str, None),
+            vol.Optional("items"): vol.Any([str], None),
         }
     )
     @websocket_api.async_response
@@ -265,10 +266,24 @@ def _async_register_ws(hass: HomeAssistant) -> None:
     ) -> None:
         manager = _get_manager(hass)
         try:
-            added = await manager.async_add_ingredients_to_todo(msg.get("todo_entity"))
+            added = await manager.async_add_ingredients_to_todo(
+                msg.get("todo_entity"), msg.get("items")
+            )
             connection.send_result(msg["id"], {"added": added})
         except Exception as err:  # noqa: BLE001
             connection.send_error(msg["id"], "todo_failed", str(err))
+
+    @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/speak_step"})
+    @websocket_api.async_response
+    async def ws_speak_step(
+        hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+    ) -> None:
+        manager = _get_manager(hass)
+        try:
+            await manager.async_speak_current_step()
+            connection.send_result(msg["id"], {"ok": True})
+        except Exception as err:  # noqa: BLE001
+            connection.send_error(msg["id"], "speak_failed", str(err))
 
     for cmd in (
         ws_get_state,
@@ -282,6 +297,7 @@ def _async_register_ws(hass: HomeAssistant) -> None:
         ws_start_timer,
         ws_cancel_timer,
         ws_add_to_todo,
+        ws_speak_step,
     ):
         websocket_api.async_register_command(hass, cmd)
 

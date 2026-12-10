@@ -80,6 +80,12 @@ def _format_display(seconds: int) -> str:
     return f"{seconds} s"
 
 
+_LEADING_FILLER_RE = re.compile(
+    r"^(?:ki\s+(?:jo|ga|jih|se)|ki|da\s+(?:se|bo)|da|nato|potem|in|ter|pa|saj|če|ko|kjer)\s+",
+    re.IGNORECASE,
+)
+
+
 def _extract_context_label(text: str, start: int, end: int, fallback: str) -> str:
     """Extract a short, readable clause around a timer match."""
     left_delims = [text.rfind(ch, 0, start) for ch in (".", ";", "(", ",")]
@@ -93,9 +99,15 @@ def _extract_context_label(text: str, start: int, end: int, fallback: str) -> st
     if not clause:
         return fallback
     if len(clause) > 45:
-        snippet = text[max(0, start - 10) : min(len(text), end + 30)].strip(" .,:;()-")
-        return snippet[:45].strip() or fallback
-    return clause
+        clause = text[max(0, start - 10) : min(len(text), end + 30)].strip(" .,:;()-")[:45].strip()
+    while True:
+        cleaned = _LEADING_FILLER_RE.sub("", clause).strip()
+        if cleaned == clause:
+            break
+        clause = cleaned
+    if not clause:
+        return fallback
+    return clause[0].upper() + clause[1:]
 
 
 def extract_timers_from_step(text: str) -> list[dict[str, Any]]:
