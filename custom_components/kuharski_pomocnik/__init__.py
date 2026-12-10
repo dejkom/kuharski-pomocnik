@@ -15,10 +15,11 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, llm
 
-from .const import CARD_URL, DOMAIN
+from .const import CARD_JS_URL, CARD_URL, DOMAIN
 from .coordinator import KuharskiManager
+from .llm_api import KuharskiLLMAPI
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.SENSOR]
@@ -50,8 +51,19 @@ async def _async_register_card(hass: HomeAssistant) -> None:
     except AttributeError:
         hass.http.register_static_path(CARD_URL, str(www_path), cache_headers=False)
 
-    add_extra_js_url(hass, CARD_URL)
+    add_extra_js_url(hass, CARD_JS_URL)
     hass.data[f"{DOMAIN}_card_registered"] = True
+
+
+def _async_register_llm_api(hass: HomeAssistant) -> None:
+    """Register the Kuharski pomočnik LLM API once."""
+    if hass.data.get(f"{DOMAIN}_llm_registered"):
+        return
+    try:
+        llm.async_register_api(hass, KuharskiLLMAPI(hass))
+        hass.data[f"{DOMAIN}_llm_registered"] = True
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("Registracija LLM API ni uspela: %s", err)
 
 
 def _format_step_response(manager: KuharskiManager) -> dict[str, Any]:
@@ -77,6 +89,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data[DOMAIN][entry.entry_id] = manager
 
     await _async_register_card(hass)
+    _async_register_llm_api(hass)
     _async_register_ws(hass)
     _async_register_services(hass)
 

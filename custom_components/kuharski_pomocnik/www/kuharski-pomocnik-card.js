@@ -94,6 +94,22 @@ class KuharskiPomocnikCard extends HTMLElement {
     return 6;
   }
 
+  getGridOptions() {
+    return {
+      columns: "full",
+      rows: "auto",
+      min_columns: 6,
+      min_rows: 4,
+    };
+  }
+
+  getLayoutOptions() {
+    return {
+      grid_columns: "full",
+      grid_min_columns: 6,
+    };
+  }
+
   async _ws(type, payload = {}) {
     if (!this._hass) return null;
     return this._hass.callWS({ type, ...payload });
@@ -295,6 +311,7 @@ class KuharskiPomocnikCard extends HTMLElement {
           overflow: hidden;
           padding: 16px;
           box-sizing: border-box;
+          container-type: inline-size;
         }
         .topbar {
           display: flex;
@@ -564,9 +581,12 @@ class KuharskiPomocnikCard extends HTMLElement {
           grid-template-columns: 1fr;
           gap: 16px;
         }
-        @media (min-width: 720px) {
+        @container (min-width: 620px) {
           .cook-columns {
             grid-template-columns: 5fr 7fr;
+          }
+          .grid {
+            grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
           }
         }
         .panel {
