@@ -25,7 +25,12 @@ from .const import (
     STORAGE_KEY,
     STORAGE_VERSION,
 )
-from .okusno import async_fetch_recipe, async_search_recipes
+from .okusno import (
+    async_fetch_recipe,
+    async_search_by_ingredients,
+    async_search_cocktails,
+    async_search_recipes,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -116,9 +121,40 @@ class KuharskiManager:
         self._notify_update()
         return results
 
+    async def async_search_cocktails(self, query: str) -> list[dict[str, Any]]:
+        """Search cocktails on okusno.je / TheCocktailDB."""
+        session = async_get_clientsession(self.hass)
+        results = await async_search_cocktails(session, query)
+        self.last_search_query = query.strip()
+        self.last_search_results = results
+        self.last_action = "search"
+        self.hass.bus.async_fire(
+            EVENT_SEARCH, {"query": self.last_search_query, "count": len(results)}
+        )
+        self._notify_update()
+        return results
+
+    async def async_search_by_ingredients(
+        self, ingredients: list[str], mode: str = "food"
+    ) -> list[dict[str, Any]]:
+        """Search recipes or cocktails by available ingredients."""
+        session = async_get_clientsession(self.hass)
+        results = await async_search_by_ingredients(session, ingredients, mode=mode)
+        self.last_search_query = ", ".join(i.strip() for i in ingredients if i.strip())
+        self.last_search_results = results
+        self.last_action = "search"
+        self.hass.bus.async_fire(
+            EVENT_SEARCH, {"query": self.last_search_query, "count": len(results)}
+        )
+        self._notify_update()
+        return results
+
     async def async_load_recipe(self, url_or_id: str) -> dict[str, Any]:
         """Fetch a recipe (or reuse saved), set it active, and reset step."""
-        recipe_id = url_or_id.rstrip("/").rsplit("/", 1)[-1]
+        if url_or_id.startswith("cocktaildb://"):
+            recipe_id = f"cocktaildb_{url_or_id.split('://', 1)[1].strip('/')}"
+        else:
+            recipe_id = url_or_id.rstrip("/").rsplit("/", 1)[-1]
         existing = self.saved_recipes.get(recipe_id)
 
         if existing and existing.get("steps"):

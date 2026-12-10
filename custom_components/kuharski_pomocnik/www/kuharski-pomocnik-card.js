@@ -2,9 +2,11 @@ const MEAL_LABELS = {
   breakfast: { text: "ZAJTRK", cls: "meal-breakfast" },
   lunch: { text: "KOSILO", cls: "meal-lunch" },
   dinner: { text: "VEČERJA", cls: "meal-dinner" },
+  cocktail: { text: "KOKTAJL", cls: "meal-cocktail" },
 };
 
 const QUICK_CHIPS = ["Palačinke", "Golaž", "Rižota", "Jabolčni zavitek", "Lazanja"];
+const COCKTAIL_CHIPS = ["Mojito", "Aperol Spritz", "Margarita", "Negroni", "Gin Tonic", "Bombardino"];
 
 function escapeHtml(str) {
   if (str === null || str === undefined) return "";
@@ -209,17 +211,22 @@ class KuharskiPomocnikCard extends HTMLElement {
     }
   }
 
-  async _doSearch(query) {
+  async _doSearch(query, mode = null) {
     const q = (query || "").trim();
     if (!q) return;
+    const targetMode = mode || (this._recipeMode === "cocktails" ? "cocktails" : "search");
     this._searchQuery = q;
     this._view = "recipes";
-    this._recipeMode = "search";
+    this._recipeMode = targetMode;
     this._searching = true;
     this._error = null;
     this._render();
     try {
-      const res = await this._ws("kuharski_pomocnik/search", { query: q });
+      const wsType =
+        targetMode === "cocktails"
+          ? "kuharski_pomocnik/search_cocktails"
+          : "kuharski_pomocnik/search";
+      const res = await this._ws(wsType, { query: q });
       this._searchResults = res?.results || [];
     } catch (err) {
       this._error = err?.message || "Iskanje ni uspelo.";
@@ -515,6 +522,7 @@ class KuharskiPomocnikCard extends HTMLElement {
         .meal-breakfast { color: #c77700; }
         .meal-lunch { color: #2e7d32; }
         .meal-dinner { color: #1565c0; }
+        .meal-cocktail { color: #7b1fa2; }
         .tile-title {
           font-size: 14px;
           font-weight: 600;
@@ -893,32 +901,39 @@ class KuharskiPomocnikCard extends HTMLElement {
 
   _renderRecipes(state) {
     const saved = state.saved_recipes || [];
-    const items = this._recipeMode === "search" ? this._searchResults : saved;
+    const isSearchTab = this._recipeMode === "search" || this._recipeMode === "cocktails";
+    const items = isSearchTab ? this._searchResults : saved;
+    const chips = this._recipeMode === "cocktails" ? COCKTAIL_CHIPS : QUICK_CHIPS;
+    const placeholder =
+      this._recipeMode === "cocktails"
+        ? "Išči koktajl (npr. Mojito, Aperol, Negroni)..."
+        : "Išči na okusno.je (npr. palačinke, golaž)...";
 
     return `
       <form class="search-bar" id="kp-search-form">
-        <input class="search-input" id="kp-search-input" type="text" placeholder="Išči na okusno.je (npr. palačinke, golaž)..." value="${escapeHtml(this._searchQuery)}" />
+        <input class="search-input" id="kp-search-input" type="text" placeholder="${placeholder}" value="${escapeHtml(this._searchQuery)}" />
         <button class="btn-primary" type="submit">${this._searching ? "..." : "Išči"}</button>
       </form>
 
       <div class="subtabs">
-        <button class="pill-toggle ${this._recipeMode === "search" ? "active" : ""}" data-rmode="search">Iskanje na okusno.je</button>
+        <button class="pill-toggle ${this._recipeMode === "search" ? "active" : ""}" data-rmode="search">Iskanje</button>
+        <button class="pill-toggle ${this._recipeMode === "cocktails" ? "active" : ""}" data-rmode="cocktails">🍹 Koktajli</button>
         <button class="pill-toggle ${this._recipeMode === "saved" ? "active" : ""}" data-rmode="saved">Moja kuharica (${saved.length})</button>
       </div>
 
-      ${this._searching ? `<div class="empty-box">Iščem recepte na okusno.je ...</div>` : ""}
+      ${this._searching ? `<div class="empty-box">Iščem recepte ...</div>` : ""}
 
       ${
         !this._searching && !items.length
           ? `<div class="empty-box">
                <div style="color: var(--kp-text-sub); font-size: 13px;">
-                 ${this._recipeMode === "search" ? "Vpiši jed ali izberi predlog:" : "V kuharici še ni shranjenih receptov."}
+                 ${isSearchTab ? "Vpiši iskalni niz ali izberi predlog:" : "V kuharici še ni shranjenih receptov."}
                </div>
                <div class="chips">
-                 ${QUICK_CHIPS.map((c) => `<button class="chip" data-quick="${escapeHtml(c)}">${escapeHtml(c)}</button>`).join("")}
+                 ${chips.map((c) => `<button class="chip" data-quick="${escapeHtml(c)}">${escapeHtml(c)}</button>`).join("")}
                </div>
              </div>`
-          : this._recipeMode === "search"
+          : isSearchTab
           ? `<div class="grid">
                ${items
                  .map(

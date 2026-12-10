@@ -11,6 +11,7 @@ from urllib.parse import quote_plus
 import aiohttp
 
 BASE_URL = "https://okusno.je"
+COCKTAILDB_BASE = "https://www.thecocktaildb.com/api/json/v1/1"
 DEFAULT_HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -351,7 +352,20 @@ async def async_search_recipes(
 async def async_fetch_recipe(
     session: aiohttp.ClientSession, url_or_id: str
 ) -> dict[str, Any]:
-    """Fetch and parse a full recipe from okusno.je."""
+    """Fetch and parse a full recipe from okusno.je or TheCocktailDB."""
+    if url_or_id.startswith("cocktaildb://"):
+        drink_id = url_or_id.split("://", 1)[1].strip("/")
+        api_url = f"{COCKTAILDB_BASE}/lookup.php?i={quote_plus(drink_id)}"
+        async with session.get(
+            api_url, headers=DEFAULT_HEADERS, timeout=aiohttp.ClientTimeout(total=10)
+        ) as resp:
+            resp.raise_for_status()
+            data = await resp.json()
+        drinks = data.get("drinks") or []
+        if not drinks:
+            raise ValueError(f"Koktajl '{drink_id}' ni bil najden.")
+        return _parse_cocktaildb_drink(drinks[0])
+
     if url_or_id.startswith("http://") or url_or_id.startswith("https://"):
         url = url_or_id
     elif url_or_id.startswith("/recept/"):
@@ -365,3 +379,134 @@ async def async_fetch_recipe(
         resp.raise_for_status()
         raw_html = await resp.text()
     return parse_recipe_html(raw_html, url)
+
+
+def _parse_cocktaildb_drink(drink: dict[str, Any]) -> dict[str, Any]:
+    """Convert a TheCocktailDB drink dict into our unified recipe schema."""
+    drink_id = str(drink.get("idDrink") or "")
+    ingredients: list[str] = []
+    for i in range(1, 16):
+        ing = (drink.get(f"strIngredient{i}") or "").strip()
+        if not ing:
+            continue
+        meas = (drink.get(f"strMeasure{i}") or "").strip()
+        ingredients.append(f"{meas} {ing}".strip() if meas else ing)
+
+    raw_instr = str(drink.get("strInstructions") or "").strip()
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", raw_instr) if s.strip()]
+    if not sentences and raw_instr:
+        sentences = [raw_instr]
+
+    steps = [
+        {
+            "index": idx,
+            "text": sent,
+            "timers": extract_timers_from_step(sent),
+        }
+        for idx, sent in enumerate(sentences)
+    ]
+
+    glass = (drink.get("strGlass") or "").strip()
+    return {
+        "id": f"cocktaildb_{drink_id}",
+        "url": f"cocktaildb://{drink_id}",
+        "title": str(drink.get("strDrink") or "Koktajl"),
+        "description": f"Kozarec: {glass}" if glass else "",
+        "image": str(drink.get("strDrinkThumb") or ""),
+        "category": "Koktajli",
+        "servings": "1",
+        "prep_minutes": 5,
+        "cook_minutes": None,
+        "total_minutes": 5,
+        "ingredients": ingredients,
+        "steps": steps,
+        "source": "thecocktaildb.com",
+    }
+
+
+async def async_search_cocktails(
+    session: aiohttp.ClientSession, query: str, limit: int = 12
+) -> list[dict[str, Any]]:
+    """Search cocktails on okusno.je (prioritizing drinks) with fast TheCocktailDB fallback."""
+    q = query.strip()
+    okusno_results = await async_search_recipes(session, q, limit=limit)
+
+    def _is_drink(item: dict[str, Any]) -> bool:
+        cat = (item.get("category") or "").lower()
+        title = (item.get("title") or "").lower()
+        return any(k in cat or k in title for k in ("pijač", "koktajl", "cocktail", "spritz", "napitek"))
+
+    okusno_sorted = sorted(okusno_results, key=lambda item: (0 if _is_drink(item) else 1))
+
+    combined: list[dict[str, Any]] = []
+    seen_urls: set[str] = set()
+    for item in okusno_sorted:
+        if item["url"] not in seen_urls:
+            seen_urls.add(item["url"])
+            combined.append(item)
+
+    try:
+        api_url = f"{COCKTAILDB_BASE}/search.php?s={quote_plus(q)}"
+        async with session.get(
+            api_url, headers=DEFAULT_HEADERS, timeout=aiohttp.ClientTimeout(total=4)
+        ) as resp:
+            if resp.status == 200:
+                data = await resp.json()
+                for drink in data.get("drinks") or []:
+                    did = str(drink.get("idDrink") or "")
+                    url = f"cocktaildb://{did}"
+                    if not did or url in seen_urls:
+                        continue
+                    seen_urls.add(url)
+                    combined.append(
+                        {
+                            "id": f"cocktaildb_{did}",
+                            "url": url,
+                            "title": str(drink.get("strDrink") or "Koktajl"),
+                            "image": str(drink.get("strDrinkThumb") or ""),
+                            "category": "Koktajli",
+                            "source": "thecocktaildb.com",
+                        }
+                    )
+    except Exception:  # noqa: BLE001
+        pass
+
+    return combined[:limit]
+
+
+async def async_search_by_ingredients(
+    session: aiohttp.ClientSession,
+    ingredients: list[str],
+    mode: str = "food",
+    limit: int = 12,
+) -> list[dict[str, Any]]:
+    """Search recipes or cocktails matching available ingredients."""
+    cleaned = [i.strip() for i in ingredients if i and i.strip()]
+    if not cleaned:
+        return []
+
+    if mode == "cocktail":
+        results = await async_search_cocktails(session, " ".join(cleaned[:2]), limit=limit)
+        if len(results) < 3 and len(cleaned) > 1:
+            extra = await async_search_cocktails(session, cleaned[0], limit=limit)
+            seen = {r["url"] for r in results}
+            for item in extra:
+                if item["url"] not in seen:
+                    seen.add(item["url"])
+                    results.append(item)
+        return results[:limit]
+
+    results = await async_search_recipes(session, " ".join(cleaned), limit=limit)
+    seen = {r["url"] for r in results}
+
+    if len(results) < 3 and len(cleaned) >= 2:
+        for sub_query in (" ".join(cleaned[:2]), cleaned[0]):
+            extra = await async_search_recipes(session, sub_query, limit=limit)
+            for item in extra:
+                if item["url"] not in seen:
+                    seen.add(item["url"])
+                    results.append(item)
+            if len(results) >= limit:
+                break
+
+    return results[:limit]

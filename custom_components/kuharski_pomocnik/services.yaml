@@ -10,6 +10,37 @@ search_recipes:
       selector:
         text:
 
+search_cocktails:
+  name: Poišči koktajle
+  description: Poišče recepte za koktajle in pijače (okusno.je / TheCocktailDB).
+  fields:
+    query:
+      name: Ime koktajla ali sestavine
+      required: true
+      example: mojito
+      selector:
+        text:
+
+search_by_ingredients:
+  name: Poišči po sestavinah iz hladilnika
+  description: Poišče recepte ali koktajle glede na sestavine, ki jih imaš na voljo.
+  fields:
+    ingredients:
+      name: Sestavine (ločene z vejico)
+      required: true
+      example: piščanec, smetana, brokoli
+      selector:
+        text:
+    mode:
+      name: Način
+      required: false
+      default: food
+      selector:
+        select:
+          options:
+            - food
+            - cocktail
+
 start_recipe:
   name: Začni recept
   description: Naloži recept z okusno.je (po imenu ali URL-ju) in ga nastavi kot aktivnega.

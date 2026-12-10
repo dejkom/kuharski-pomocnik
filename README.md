@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=dejkom&repository=kuharski-pomocnik&category=integration"><img src="https://img.shields.io/badge/HACS-Custom-orange.svg?style=for-the-badge" alt="HACS Custom"></a>
   <a href="https://github.com/dejkom/kuharski-pomocnik"><img src="https://img.shields.io/github/stars/dejkom/kuharski-pomocnik?style=for-the-badge&label=Stars&color=yellow" alt="Stars"></a>
-  <a href="https://github.com/dejkom/kuharski-pomocnik/tags"><img src="https://img.shields.io/github/v/tag/dejkom/kuharski-pomocnik?style=for-the-badge&color=purple&label=Version" alt="Version"></a>
+  <a href="https://github.com/dejkom/kuharski-pomocnik/releases"><img src="https://img.shields.io/github/v/release/dejkom/kuharski-pomocnik?style=for-the-badge&color=purple&label=Version" alt="Version"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2024.12%2B-41BDF5?style=for-the-badge&logo=home-assistant&logoColor=white" alt="Home Assistant">
 </p>
 
@@ -84,6 +84,8 @@ Kartica se v Home Assistant registrira samodejno.
 | Primer ukaza | Kaj naredi |
 |---|---|
 | *»Poišči recepte za palačinke«* | Poišče na `okusno.je`, preklopi tablico na **Recepti** in prikaže slike zadetkov. |
+| *»Rabim idejo za kuhanje«* | Asistent vpraša za sestavine iz hladilnika, nato poišče in prikaže predloge s slikami. |
+| *»Poišči koktajl mojito«* | Poišče recept za koktajl (`okusno.je` / `TheCocktailDB`) in prikaže slike. |
 | *»Začniva kuhati golaž«* | Naloži recept, odpre pogled **Kuhanje** na tablici in prebere 1. korak. |
 | *»Naslednji korak«* / *»Prejšnji korak«* | Premakne recept na korak naprej/nazaj in ga prebere; če vsebuje čas, vpraša za zagon časovnika. |
 | *»Ja, zaženi časovnik«* | Zažene predlagani časovnik trenutnega koraka na satelitu. |

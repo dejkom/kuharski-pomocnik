@@ -63,6 +63,72 @@ class SearchRecipesTool(llm.Tool):
         }
 
 
+class SearchCocktailsTool(llm.Tool):
+    """Tool to search cocktails and drinks."""
+
+    name = "kuharski_search_cocktails"
+    description = "Poišče recepte za koktajle in pijače (npr. mojito, aperol, negroni)."
+    parameters = vol.Schema({vol.Required("query"): str})
+
+    async def async_call(
+        self,
+        hass: HomeAssistant,
+        tool_input: llm.ToolInput,
+        llm_context: llm.LLMContext,
+    ) -> dict[str, Any]:
+        manager = _get_manager(hass)
+        results = await manager.async_search_cocktails(tool_input.tool_args["query"])
+        return {
+            "results": [
+                {
+                    "title": r["title"],
+                    "url": r["url"],
+                    "category": r.get("category", ""),
+                    "image": r.get("image", ""),
+                }
+                for r in results[:5]
+            ]
+        }
+
+
+class SearchByIngredientsTool(llm.Tool):
+    """Tool to search recipes or cocktails from available fridge ingredients."""
+
+    name = "kuharski_search_by_ingredients"
+    description = (
+        "Poišče recepte ali koktajle glede na sestavine, ki jih ima uporabnik na voljo v hladilniku/baru."
+    )
+    parameters = vol.Schema(
+        {
+            vol.Required("ingredients"): [str],
+            vol.Optional("mode", default="food"): vol.In(["food", "cocktail"]),
+        }
+    )
+
+    async def async_call(
+        self,
+        hass: HomeAssistant,
+        tool_input: llm.ToolInput,
+        llm_context: llm.LLMContext,
+    ) -> dict[str, Any]:
+        manager = _get_manager(hass)
+        results = await manager.async_search_by_ingredients(
+            tool_input.tool_args["ingredients"],
+            mode=tool_input.tool_args.get("mode", "food"),
+        )
+        return {
+            "results": [
+                {
+                    "title": r["title"],
+                    "url": r["url"],
+                    "category": r.get("category", ""),
+                    "image": r.get("image", ""),
+                }
+                for r in results[:5]
+            ]
+        }
+
+
 class StartRecipeTool(llm.Tool):
     """Tool to load and start cooking a recipe."""
 
@@ -276,8 +342,12 @@ class KuharskiLLMAPI(llm.API):
             api=self,
             api_prompt=(
                 f"{live_context}\n"
-                "Uporabi orodja Kuharski pomočnik, ko uporabnik išče recepte, kuha po korakih, "
+                "Uporabi orodja Kuharski pomočnik, ko uporabnik išče recepte, koktajle, kuha po korakih, "
                 "sprašuje po sestavinah ali želi nastaviti kuharski časovnik.\n"
+                "Če uporabnik reče 'rabim idejo za kuhanje', 'kaj naj skuham' ali 'kateri koktajl naj naredim' "
+                "in še ni naštel sestavin, ga najprej kratko vprašaj: 'Katere sestavine imaš na voljo?'. "
+                "Ko jih našteje, pokliči kuharski_search_by_ingredients (za pijače z mode='cocktail') in predlagaj 3 najboljše zadetke.\n"
+                "Za koktajle in pijače uporabi kuharski_search_cocktails.\n"
                 "Uporabnik lahko recept ali korak kadarkoli ročno zamenja na tablici. Nikoli se ne "
                 "zanašaj na prejšnji recept iz zgodovine pogovora — za 'naslednji korak', "
                 "'prejšnji korak', 'trenutni korak' ali 'sestavine' VEDNO pokliči ustrezno orodje "
@@ -289,6 +359,8 @@ class KuharskiLLMAPI(llm.API):
             llm_context=llm_context,
             tools=[
                 SearchRecipesTool(),
+                SearchCocktailsTool(),
+                SearchByIngredientsTool(),
                 StartRecipeTool(),
                 NextStepTool(),
                 PreviousStepTool(),

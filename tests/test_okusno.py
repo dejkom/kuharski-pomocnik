@@ -55,6 +55,26 @@ def test_extract_timers() -> None:
     assert t5[0]["label"] == "Pustimo počivati 15-20 minut"
 
 
+def test_parse_cocktaildb_drink() -> None:
+    sample = {
+        "idDrink": "11000",
+        "strDrink": "Mojito",
+        "strGlass": "Highball glass",
+        "strDrinkThumb": "https://example.com/mojito.jpg",
+        "strIngredient1": "Light rum",
+        "strMeasure1": "2-3 oz",
+        "strIngredient2": "Lime",
+        "strMeasure2": "Juice of 1",
+        "strInstructions": "Muddle mint leaves with sugar and lime juice. Top with soda water.",
+    }
+    parsed = okusno._parse_cocktaildb_drink(sample)
+    assert parsed["id"] == "cocktaildb_11000"
+    assert parsed["url"] == "cocktaildb://11000"
+    assert parsed["title"] == "Mojito"
+    assert len(parsed["ingredients"]) == 2
+    assert len(parsed["steps"]) == 2
+
+
 async def test_live_okusno() -> None:
     if aiohttp is not None:
         async with aiohttp.ClientSession() as session:
@@ -90,6 +110,7 @@ async def test_live_okusno() -> None:
 def main() -> None:
     test_parse_iso_duration()
     test_extract_timers()
+    test_parse_cocktaildb_drink()
     asyncio.run(test_live_okusno())
     print("All okusno.py tests passed!")
 

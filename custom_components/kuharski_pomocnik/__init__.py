@@ -135,6 +135,40 @@ def _async_register_ws(hass: HomeAssistant) -> None:
             connection.send_error(msg["id"], "search_failed", str(err))
 
     @websocket_api.websocket_command(
+        {vol.Required("type"): f"{DOMAIN}/search_cocktails", vol.Required("query"): str}
+    )
+    @websocket_api.async_response
+    async def ws_search_cocktails(
+        hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+    ) -> None:
+        manager = _get_manager(hass)
+        try:
+            results = await manager.async_search_cocktails(msg["query"])
+            connection.send_result(msg["id"], {"results": results})
+        except Exception as err:  # noqa: BLE001
+            connection.send_error(msg["id"], "search_failed", str(err))
+
+    @websocket_api.websocket_command(
+        {
+            vol.Required("type"): f"{DOMAIN}/search_by_ingredients",
+            vol.Required("ingredients"): [str],
+            vol.Optional("mode", default="food"): str,
+        }
+    )
+    @websocket_api.async_response
+    async def ws_search_by_ingredients(
+        hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+    ) -> None:
+        manager = _get_manager(hass)
+        try:
+            results = await manager.async_search_by_ingredients(
+                msg["ingredients"], mode=msg.get("mode", "food")
+            )
+            connection.send_result(msg["id"], {"results": results})
+        except Exception as err:  # noqa: BLE001
+            connection.send_error(msg["id"], "search_failed", str(err))
+
+    @websocket_api.websocket_command(
         {vol.Required("type"): f"{DOMAIN}/load_recipe", vol.Required("url"): str}
     )
     @websocket_api.async_response
@@ -288,6 +322,8 @@ def _async_register_ws(hass: HomeAssistant) -> None:
     for cmd in (
         ws_get_state,
         ws_search,
+        ws_search_cocktails,
+        ws_search_by_ingredients,
         ws_load_recipe,
         ws_set_step,
         ws_toggle_ingredient,
@@ -311,6 +347,24 @@ def _async_register_services(hass: HomeAssistant) -> None:
     async def svc_search(call: ServiceCall) -> ServiceResponse:
         manager = _get_manager(hass)
         results = await manager.async_search(call.data["query"])
+        return {"results": results}
+
+    async def svc_search_cocktails(call: ServiceCall) -> ServiceResponse:
+        manager = _get_manager(hass)
+        results = await manager.async_search_cocktails(call.data["query"])
+        return {"results": results}
+
+    async def svc_search_by_ingredients(call: ServiceCall) -> ServiceResponse:
+        manager = _get_manager(hass)
+        raw = call.data["ingredients"]
+        items = (
+            [s.strip() for s in raw.split(",") if s.strip()]
+            if isinstance(raw, str)
+            else list(raw)
+        )
+        results = await manager.async_search_by_ingredients(
+            items, mode=call.data.get("mode", "food")
+        )
         return {"results": results}
 
     async def svc_start_recipe(call: ServiceCall) -> ServiceResponse:
@@ -384,6 +438,25 @@ def _async_register_services(hass: HomeAssistant) -> None:
         "search_recipes",
         svc_search,
         schema=vol.Schema({vol.Required("query"): cv.string}),
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        "search_cocktails",
+        svc_search_cocktails,
+        schema=vol.Schema({vol.Required("query"): cv.string}),
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        "search_by_ingredients",
+        svc_search_by_ingredients,
+        schema=vol.Schema(
+            {
+                vol.Required("ingredients"): vol.Any(cv.string, [cv.string]),
+                vol.Optional("mode", default="food"): vol.In(["food", "cocktail"]),
+            }
+        ),
         supports_response=SupportsResponse.OPTIONAL,
     )
     hass.services.async_register(
