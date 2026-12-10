@@ -59,6 +59,7 @@ def test_parse_cocktaildb_drink() -> None:
     sample = {
         "idDrink": "11000",
         "strDrink": "Mojito",
+        "strAlcoholic": "Alcoholic",
         "strGlass": "Highball glass",
         "strDrinkThumb": "https://example.com/mojito.jpg",
         "strIngredient1": "Light rum",
@@ -71,8 +72,11 @@ def test_parse_cocktaildb_drink() -> None:
     assert parsed["id"] == "cocktaildb_11000"
     assert parsed["url"] == "cocktaildb://11000"
     assert parsed["title"] == "Mojito"
+    assert parsed["category"] == "Alkoholni"
+    assert "Highball glass" in parsed["description"]
     assert len(parsed["ingredients"]) == 2
     assert len(parsed["steps"]) == 2
+    assert okusno._translate_cocktail_ingredient("limeta") == "Lime"
 
 
 async def test_live_okusno() -> None:

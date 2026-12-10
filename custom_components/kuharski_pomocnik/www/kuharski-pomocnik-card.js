@@ -6,7 +6,7 @@ const MEAL_LABELS = {
 };
 
 const QUICK_CHIPS = ["Palačinke", "Golaž", "Rižota", "Jabolčni zavitek", "Lazanja"];
-const COCKTAIL_CHIPS = ["Mojito", "Aperol Spritz", "Margarita", "Negroni", "Gin Tonic", "Bombardino"];
+const COCKTAIL_CHIPS = ["Negroni", "Espresso Martini", "Whiskey Sour", "Mojito", "Margarita", "Old Fashioned"];
 
 function escapeHtml(str) {
   if (str === null || str === undefined) return "";
@@ -906,7 +906,7 @@ class KuharskiPomocnikCard extends HTMLElement {
     const chips = this._recipeMode === "cocktails" ? COCKTAIL_CHIPS : QUICK_CHIPS;
     const placeholder =
       this._recipeMode === "cocktails"
-        ? "Išči koktajl (npr. Mojito, Aperol, Negroni)..."
+        ? "Išči koktajl ali sestavino (npr. Negroni, Gin, Whiskey Sour)..."
         : "Išči na okusno.je (npr. palačinke, golaž)...";
 
     return `
@@ -994,6 +994,11 @@ class KuharskiPomocnikCard extends HTMLElement {
         ${recipe.image ? `<img class="cook-img" src="${escapeHtml(recipe.image)}" alt="" />` : ""}
         <div style="flex: 1; min-width: 0;">
           <h2 class="cook-title">${escapeHtml(recipe.title)}</h2>
+          ${
+            recipe.source === "thecocktaildb.com" && recipe.description
+              ? `<div style="font-size: 13px; color: var(--kp-text-sub); margin-bottom: 4px;">🍹 ${escapeHtml(recipe.description)}</div>`
+              : ""
+          }
           <div class="cook-meta-row">
             ${recipe.prep_minutes ? `<span>🍴 ${recipe.prep_minutes} min</span>` : ""}
             ${recipe.cook_minutes ? `<span>🔥 ${recipe.cook_minutes} min</span>` : ""}

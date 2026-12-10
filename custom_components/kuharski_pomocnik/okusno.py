@@ -381,6 +381,33 @@ async def async_fetch_recipe(
     return parse_recipe_html(raw_html, url)
 
 
+_SL_TO_EN_COCKTAIL_ING: dict[str, str] = {
+    "limeta": "Lime",
+    "limona": "Lemon",
+    "meta": "Mint",
+    "tekila": "Tequila",
+    "viski": "Whiskey",
+    "burbon": "Bourbon",
+    "tonik": "Tonic water",
+    "pomarančni sok": "Orange juice",
+    "ananasov sok": "Pineapple juice",
+    "brusnični sok": "Cranberry juice",
+    "kava": "Coffee",
+    "sladkor": "Sugar",
+    "vermut": "Sweet Vermouth",
+    "smetana": "Heavy cream",
+    "kokos": "Coconut milk",
+    "ingver": "Ginger",
+    "bezeg": "Elderflower cordial",
+}
+
+
+def _translate_cocktail_ingredient(name: str) -> str:
+    """Translate common Slovenian cocktail ingredient names to English for TheCocktailDB."""
+    key = name.strip().lower()
+    return _SL_TO_EN_COCKTAIL_ING.get(key, name.strip())
+
+
 def _parse_cocktaildb_drink(drink: dict[str, Any]) -> dict[str, Any]:
     """Convert a TheCocktailDB drink dict into our unified recipe schema."""
     drink_id = str(drink.get("idDrink") or "")
@@ -406,14 +433,28 @@ def _parse_cocktaildb_drink(drink: dict[str, Any]) -> dict[str, Any]:
         for idx, sent in enumerate(sentences)
     ]
 
+    alc_raw = (drink.get("strAlcoholic") or "").strip().lower()
+    if alc_raw == "alcoholic":
+        alc_label = "Alkoholni"
+    elif alc_raw == "non alcoholic":
+        alc_label = "Brezalkoholni"
+    elif alc_raw == "optional alcohol":
+        alc_label = "Opcijsko alkoholni"
+    else:
+        alc_label = "Koktajli"
+
     glass = (drink.get("strGlass") or "").strip()
+    desc_parts = [alc_label] if alc_label != "Koktajli" else []
+    if glass:
+        desc_parts.append(f"Kozarec: {glass}")
+
     return {
         "id": f"cocktaildb_{drink_id}",
         "url": f"cocktaildb://{drink_id}",
         "title": str(drink.get("strDrink") or "Koktajl"),
-        "description": f"Kozarec: {glass}" if glass else "",
+        "description": " · ".join(desc_parts),
         "image": str(drink.get("strDrinkThumb") or ""),
-        "category": "Koktajli",
+        "category": alc_label,
         "servings": "1",
         "prep_minutes": 5,
         "cook_minutes": None,
@@ -424,54 +465,66 @@ def _parse_cocktaildb_drink(drink: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _cocktaildb_summary(drink: dict[str, Any], default_cat: str = "Koktajli") -> dict[str, Any]:
+    """Convert a TheCocktailDB drink item into a search result card."""
+    did = str(drink.get("idDrink") or "")
+    alc_raw = (drink.get("strAlcoholic") or "").strip().lower()
+    if alc_raw == "alcoholic":
+        cat = "Alkoholni"
+    elif alc_raw == "non alcoholic":
+        cat = "Brezalkoholni"
+    else:
+        cat = default_cat
+    return {
+        "id": f"cocktaildb_{did}",
+        "url": f"cocktaildb://{did}",
+        "title": str(drink.get("strDrink") or "Koktajl"),
+        "image": str(drink.get("strDrinkThumb") or ""),
+        "category": cat,
+        "source": "thecocktaildb.com",
+    }
+
+
 async def async_search_cocktails(
     session: aiohttp.ClientSession, query: str, limit: int = 12
 ) -> list[dict[str, Any]]:
-    """Search cocktails on okusno.je (prioritizing drinks) with fast TheCocktailDB fallback."""
+    """Search cocktails exclusively on TheCocktailDB (by name, then by ingredient)."""
     q = query.strip()
-    okusno_results = await async_search_recipes(session, q, limit=limit)
+    if not q:
+        return []
 
-    def _is_drink(item: dict[str, Any]) -> bool:
-        cat = (item.get("category") or "").lower()
-        title = (item.get("title") or "").lower()
-        return any(k in cat or k in title for k in ("pijač", "koktajl", "cocktail", "spritz", "napitek"))
-
-    okusno_sorted = sorted(okusno_results, key=lambda item: (0 if _is_drink(item) else 1))
-
-    combined: list[dict[str, Any]] = []
+    results: list[dict[str, Any]] = []
     seen_urls: set[str] = set()
-    for item in okusno_sorted:
-        if item["url"] not in seen_urls:
-            seen_urls.add(item["url"])
-            combined.append(item)
 
-    try:
-        api_url = f"{COCKTAILDB_BASE}/search.php?s={quote_plus(q)}"
+    # 1. Search by cocktail name
+    name_url = f"{COCKTAILDB_BASE}/search.php?s={quote_plus(q)}"
+    async with session.get(
+        name_url, headers=DEFAULT_HEADERS, timeout=aiohttp.ClientTimeout(total=10)
+    ) as resp:
+        resp.raise_for_status()
+        data = await resp.json()
+        for drink in data.get("drinks") or []:
+            item = _cocktaildb_summary(drink)
+            if item["id"] != "cocktaildb_" and item["url"] not in seen_urls:
+                seen_urls.add(item["url"])
+                results.append(item)
+
+    # 2. Fallback: search by ingredient (e.g. "gin", "rum", "limeta")
+    if not results:
+        ing_q = _translate_cocktail_ingredient(q)
+        ing_url = f"{COCKTAILDB_BASE}/filter.php?i={quote_plus(ing_q)}"
         async with session.get(
-            api_url, headers=DEFAULT_HEADERS, timeout=aiohttp.ClientTimeout(total=4)
+            ing_url, headers=DEFAULT_HEADERS, timeout=aiohttp.ClientTimeout(total=10)
         ) as resp:
             if resp.status == 200:
                 data = await resp.json()
                 for drink in data.get("drinks") or []:
-                    did = str(drink.get("idDrink") or "")
-                    url = f"cocktaildb://{did}"
-                    if not did or url in seen_urls:
-                        continue
-                    seen_urls.add(url)
-                    combined.append(
-                        {
-                            "id": f"cocktaildb_{did}",
-                            "url": url,
-                            "title": str(drink.get("strDrink") or "Koktajl"),
-                            "image": str(drink.get("strDrinkThumb") or ""),
-                            "category": "Koktajli",
-                            "source": "thecocktaildb.com",
-                        }
-                    )
-    except Exception:  # noqa: BLE001
-        pass
+                    item = _cocktaildb_summary(drink)
+                    if item["id"] != "cocktaildb_" and item["url"] not in seen_urls:
+                        seen_urls.add(item["url"])
+                        results.append(item)
 
-    return combined[:limit]
+    return results[:limit]
 
 
 async def async_search_by_ingredients(
@@ -486,15 +539,26 @@ async def async_search_by_ingredients(
         return []
 
     if mode == "cocktail":
-        results = await async_search_cocktails(session, " ".join(cleaned[:2]), limit=limit)
-        if len(results) < 3 and len(cleaned) > 1:
-            extra = await async_search_cocktails(session, cleaned[0], limit=limit)
-            seen = {r["url"] for r in results}
-            for item in extra:
-                if item["url"] not in seen:
-                    seen.add(item["url"])
-                    results.append(item)
-        return results[:limit]
+        counts: dict[str, int] = {}
+        by_url: dict[str, dict[str, Any]] = {}
+        for ing in cleaned[:4]:
+            en_ing = _translate_cocktail_ingredient(ing)
+            ing_url = f"{COCKTAILDB_BASE}/filter.php?i={quote_plus(en_ing)}"
+            async with session.get(
+                ing_url, headers=DEFAULT_HEADERS, timeout=aiohttp.ClientTimeout(total=10)
+            ) as resp:
+                if resp.status != 200:
+                    continue
+                data = await resp.json()
+                for drink in data.get("drinks") or []:
+                    item = _cocktaildb_summary(drink)
+                    url = item["url"]
+                    if item["id"] == "cocktaildb_":
+                        continue
+                    counts[url] = counts.get(url, 0) + 1
+                    by_url.setdefault(url, item)
+        ranked = sorted(by_url.values(), key=lambda it: -counts.get(it["url"], 0))
+        return ranked[:limit]
 
     results = await async_search_recipes(session, " ".join(cleaned), limit=limit)
     seen = {r["url"] for r in results}

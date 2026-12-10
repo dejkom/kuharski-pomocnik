@@ -67,7 +67,10 @@ class SearchCocktailsTool(llm.Tool):
     """Tool to search cocktails and drinks."""
 
     name = "kuharski_search_cocktails"
-    description = "Poišče recepte za koktajle in pijače (npr. mojito, aperol, negroni)."
+    description = (
+        "Poišče recepte za koktajle na TheCocktailDB po imenu (npr. Negroni, Whiskey Sour) "
+        "ali po sestavini (npr. gin, rum, limeta)."
+    )
     parameters = vol.Schema({vol.Required("query"): str})
 
     async def async_call(
@@ -347,7 +350,8 @@ class KuharskiLLMAPI(llm.API):
                 "Če uporabnik reče 'rabim idejo za kuhanje', 'kaj naj skuham' ali 'kateri koktajl naj naredim' "
                 "in še ni naštel sestavin, ga najprej kratko vprašaj: 'Katere sestavine imaš na voljo?'. "
                 "Ko jih našteje, pokliči kuharski_search_by_ingredients (za pijače z mode='cocktail') in predlagaj 3 najboljše zadetke.\n"
-                "Za koktajle in pijače uporabi kuharski_search_cocktails.\n"
+                "Za koktajle in pijače uporabi kuharski_search_cocktails. Koktajli iz TheCocktailDB imajo "
+                "recepte v angleščini — ko govoriš v slovenščini, jih vedno naravno prevedi v slovenščino.\n"
                 "Uporabnik lahko recept ali korak kadarkoli ročno zamenja na tablici. Nikoli se ne "
                 "zanašaj na prejšnji recept iz zgodovine pogovora — za 'naslednji korak', "
                 "'prejšnji korak', 'trenutni korak' ali 'sestavine' VEDNO pokliči ustrezno orodje "
