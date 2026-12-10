@@ -1,0 +1,12 @@
+{
+  "domain": "kuharski_pomocnik",
+  "name": "Kuharski pomočnik",
+  "codeowners": ["@dejkom"],
+  "config_flow": true,
+  "dependencies": ["http", "frontend"],
+  "documentation": "https://github.com/dejkom/kuharski-pomocnik",
+  "issue_tracker": "https://github.com/dejkom/kuharski-pomocnik/issues",
+  "iot_class": "cloud_polling",
+  "requirements": [],
+  "version": "1.0.0"
+}

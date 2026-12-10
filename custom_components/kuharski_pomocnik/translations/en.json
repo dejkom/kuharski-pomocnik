@@ -1,0 +1,28 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Cooking Assistant (Kuharski pomočnik)",
+        "description": "Optionally select a voice satellite for timer notifications and a shopping list.",
+        "data": {
+          "notify_satellite": "Voice satellite for timer announcements (optional)",
+          "todo_entity": "Shopping list entity (optional)"
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Kuharski pomočnik is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Kuharski pomočnik Options",
+        "data": {
+          "notify_satellite": "Voice satellite for timer announcements (optional)",
+          "todo_entity": "Shopping list entity (optional)"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,78 @@
+search_recipes:
+  name: Poišči recepte na okusno.je
+  description: Poišče recepte na portalu okusno.je po ključni besedi.
+  fields:
+    query:
+      name: Iskalni niz
+      description: Ime jedi ali sestavine (npr. palačinke, golaž).
+      required: true
+      example: palačinke
+      selector:
+        text:
+
+start_recipe:
+  name: Začni recept
+  description: Naloži recept z okusno.je (po imenu ali URL-ju) in ga nastavi kot aktivnega.
+  fields:
+    query:
+      name: Ime jedi
+      description: Iskalni niz za prvi zadetek na okusno.je.
+      required: false
+      example: palačinke
+      selector:
+        text:
+    url:
+      name: URL recepta
+      description: Neposredna povezava do recepta na okusno.je.
+      required: false
+      selector:
+        text:
+
+next_step:
+  name: Naslednji korak
+  description: Premakne aktivni recept na naslednji korak priprave.
+
+previous_step:
+  name: Prejšnji korak
+  description: Premakne aktivni recept na prejšnji korak priprave.
+
+current_step:
+  name: Trenutni korak
+  description: Vrne besedilo trenutnega koraka in predlagane časovnike.
+
+start_timer:
+  name: Zaženi kuharski časovnik
+  description: Zažene časovnik (če trajanje ni podano, uporabi predlagani časovnik trenutnega koraka).
+  fields:
+    minutes:
+      name: Minute
+      required: false
+      selector:
+        number:
+          min: 0.5
+          max: 240
+          step: 0.5
+    seconds:
+      name: Sekunde
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 14400
+    label:
+      name: Oznaka časovnika
+      required: false
+      example: Mešaj testo
+      selector:
+        text:
+
+add_ingredients_to_todo:
+  name: Dodaj sestavine na nakupovalni seznam
+  description: Neodkljukane sestavine aktivnega recepta doda na izbrani Todo seznam.
+  fields:
+    todo_entity:
+      name: Nakupovalni seznam
+      required: false
+      selector:
+        entity:
+          domain: todo

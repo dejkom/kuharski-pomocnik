@@ -1,0 +1,28 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Kuharski pomočnik",
+        "description": "Nastavi opcijski glasovni satelit za obvestila ob izteku časovnika in nakupovalni seznam.",
+        "data": {
+          "notify_satellite": "Glasovni satelit za obvestila (opcijsko)",
+          "todo_entity": "Nakupovalni seznam (opcijsko)"
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Integracija Kuharski pomočnik je že nastavljena."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Možnosti – Kuharski pomočnik",
+        "data": {
+          "notify_satellite": "Glasovni satelit za obvestila (opcijsko)",
+          "todo_entity": "Nakupovalni seznam (opcijsko)"
+        }
+      }
+    }
+  }
+}
