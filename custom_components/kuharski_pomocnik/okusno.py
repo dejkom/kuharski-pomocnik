@@ -346,7 +346,10 @@ def parse_recipe_html(raw_html: str, url: str) -> dict[str, Any]:
     blocks = _extract_ld_json_blocks(raw_html)
     recipe_ld = _find_recipe_ld(blocks)
     if not recipe_ld:
-        raise ValueError(f"Recepta ni bilo mogoče razčleniti z naslova: {url}")
+        raise ValueError(
+            "Ta stran ne vsebuje strukturiranega recepta (verjetno gre za članek). "
+            "Izberi drug zadetek."
+        )
 
     slug = url.rstrip("/").rsplit("/", 1)[-1] or "recipe"
     host = urlparse(url).netloc.removeprefix("www.") or "web"
@@ -440,7 +443,7 @@ def parse_mntl_search_html(
         if not href_m:
             continue
         url = href_m.group(1).strip()
-        if url in seen_urls:
+        if any(s in url for s in ("/best-", "-review-", "/equipment")) or url in seen_urls:
             continue
         seen_urls.add(url)
 
@@ -503,7 +506,7 @@ async def async_search_allrecipes(
     )
 
 
-_ARTICLE_RE = re.compile(r"<article\b[^>]*>(.*?)</article>", re.IGNORECASE | re.DOTALL)
+_ARTICLE_RE = re.compile(r"<article\b([^>]*)>(.*?)</article>", re.IGNORECASE | re.DOTALL)
 _BRICKS_LI_RE = re.compile(
     r'<li\b[^>]*class=["\'][^"\']*bricks-layout-item[^"\']*["\'][^>]*>(.*?)</li>',
     re.IGNORECASE | re.DOTALL,
@@ -523,7 +526,19 @@ def parse_domacica_search_html(
     seen_urls: set[str] = set()
 
     for match in _ARTICLE_RE.finditer(raw_html):
-        body = match.group(1)
+        attrs, body = match.group(1), match.group(2)
+        if any(
+            cat in attrs.lower()
+            for cat in (
+                "category-putovanja",
+                "category-lifestyle",
+                "category-vijesti",
+                "category-recenzije",
+                "category-darivanje",
+                "category-o-meni",
+            )
+        ):
+            continue
         href_m = re.search(
             r'href=["\'](https://domacica\.com\.hr/[^"\']+)["\']', body, re.IGNORECASE
         )
@@ -576,7 +591,7 @@ def parse_pequerecetas_search_html(
         if not href_m:
             continue
         url = href_m.group(1).strip()
-        if url in seen_urls:
+        if any(s in url for s in ("/best-", "-review-", "/equipment")) or url in seen_urls:
             continue
         seen_urls.add(url)
 

@@ -256,6 +256,9 @@ class KuharskiPomocnikCard extends HTMLElement {
       const res = await this._ws("kuharski_pomocnik/load_recipe", { url });
       if (res?.state) {
         this._state = res.state;
+        if (res.recipe) {
+          this._state.active_recipe = res.recipe;
+        }
         this._view = "cook";
         this._showAllSteps = false;
       }
@@ -930,7 +933,7 @@ class KuharskiPomocnikCard extends HTMLElement {
 
         ${this._error ? `<div class="banner-err">${escapeHtml(this._error)}</div>` : ""}
         ${this._toast ? `<div class="banner-toast">${escapeHtml(this._toast)}</div>` : ""}
-        ${this._loadingRecipe ? `<div class="empty-box">Nalagam recept z okusno.je ...</div>` : ""}
+        ${this._loadingRecipe ? `<div class="empty-box">Nalagam in pripravljam recept ...</div>` : ""}
 
         ${this._view === "today" ? this._renderToday(state, todayStr) : ""}
         ${this._view === "recipes" ? this._renderRecipes(state) : ""}
@@ -955,7 +958,7 @@ class KuharskiPomocnikCard extends HTMLElement {
         <div class="empty-box">
           <div style="font-size: 28px; margin-bottom: 6px;">👨‍🍳</div>
           <div style="font-weight: 700; font-size: 16px; margin-bottom: 4px;">Kuharski pomočnik je pripravljen</div>
-          <div style="color: var(--kp-text-sub); font-size: 13px;">Poišči recept na okusno.je ali reci Alexi: »Poišči recept za palačinke«.</div>
+          <div style="color: var(--kp-text-sub); font-size: 13px;">Poišči recept na spletu ali reci Alexi: »Poišči recept za palačinke«.</div>
           <div class="chips">
             ${QUICK_CHIPS.map((c) => `<button class="chip" data-quick="${escapeHtml(c)}">${escapeHtml(c)}</button>`).join("")}
           </div>
@@ -1011,7 +1014,7 @@ class KuharskiPomocnikCard extends HTMLElement {
     const placeholder =
       this._recipeMode === "cocktails"
         ? "Išči koktajl ali sestavino (npr. Negroni, Gin, Whiskey Sour)..."
-        : "Išči na okusno.je (npr. palačinke, golaž)...";
+        : "Išči recepte na spletu (npr. palačinke, golaž)...";
 
     const hasSearchFilter = Boolean(
       this._searchQuery || this._searchResults.length || this._useInventorySearch
@@ -1029,7 +1032,7 @@ class KuharskiPomocnikCard extends HTMLElement {
       }
 
       <div class="subtabs" style="flex-wrap: wrap;">
-        <button class="pill-toggle ${this._recipeMode === "search" ? "active" : ""}" data-rmode="search">Iskanje</button>
+        <button class="pill-toggle ${this._recipeMode === "search" ? "active" : ""}" data-rmode="search">Iskanje na spletu</button>
         <button class="pill-toggle ${this._recipeMode === "cocktails" ? "active" : ""}" data-rmode="cocktails">🍹 Koktajli</button>
         <button class="pill-toggle ${this._recipeMode === "saved" ? "active" : ""}" data-rmode="saved">★ Moja kuharica (${saved.length})</button>
         <button class="pill-toggle ${this._recipeMode === "inventory" ? "active" : ""}" data-rmode="inventory">📦 Zaloga</button>
@@ -1156,7 +1159,7 @@ class KuharskiPomocnikCard extends HTMLElement {
       return `
         <div class="empty-box">
           <div style="font-weight: 600; margin-bottom: 6px;">Trenutno ni izbranega recepta</div>
-          <div style="font-size: 13px; color: var(--kp-text-sub); margin-bottom: 12px;">Izberi recept v zavihku Recepti ali poišči novega na okusno.je.</div>
+          <div style="font-size: 13px; color: var(--kp-text-sub); margin-bottom: 12px;">Izberi recept v zavihku Recepti ali poišči novega na spletu.</div>
           <button class="btn-primary" data-nav="recipes">Poišči recept</button>
         </div>
       `;
@@ -1519,6 +1522,7 @@ class KuharskiPomocnikCard extends HTMLElement {
 
 if (!customElements.get("kuharski-pomocnik-card")) {
   customElements.define("kuharski-pomocnik-card", KuharskiPomocnikCard);
+  console.info("Kuharski pomočnik card v1.5.2");
 }
 
 window.customCards = window.customCards || [];

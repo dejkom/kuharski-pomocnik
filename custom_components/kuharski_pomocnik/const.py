@@ -14,7 +14,7 @@ CONF_RECIPE_SOURCES = "recipe_sources"
 DEFAULT_RECIPE_SOURCES = ["okusno"]
 AVAILABLE_RECIPE_SOURCES = ("okusno", "domacica", "pequerecetas", "seriouseats", "allrecipes")
 
-CARD_VERSION = "1.5.1"
+CARD_VERSION = "1.5.2"
 CARD_URL = f"/{DOMAIN}/kuharski-pomocnik-card.js"
 CARD_JS_URL = f"{CARD_URL}?v={CARD_VERSION}"
 EVENT_TIMER_FINISHED = f"{DOMAIN}_timer_finished"
