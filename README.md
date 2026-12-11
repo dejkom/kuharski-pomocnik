@@ -21,7 +21,7 @@ Spremeni kuhinjsko tablico v pametnega kuharskega in barskega pomočnika za [Hom
 
 ## Kako deluje
 
-- **Več virov iskanja (`okusno.je`, `seriouseats.com`, `allrecipes.com`) & koktajli (`TheCocktailDB`)** — v nastavitvah izberi vire iskanja za hrano (slovenski `okusno.je` ter angleška `Serious Eats` in `Allrecipes`), v zavihku **🍹 Koktajli** pa več kot 600 koktajlov po imenu (*Negroni, Espresso Martini, Whiskey Sour*) ali sestavini (*gin, rum, limeta*).
+- **Več virov iskanja (`okusno.je`, `domacica.com.hr`, `pequerecetas.com`, `seriouseats.com`, `allrecipes.com`) & koktajli (`TheCocktailDB`)** — v nastavitvah izberi vire iskanja za hrano (slovenski `okusno.je`, hrvaška `Domaćica`, španska `Pequerecetas` ter angleška `Serious Eats` in `Allrecipes`), v zavihku **🍹 Koktajli** pa več kot 600 koktajlov po imenu (*Negroni, Espresso Martini, Whiskey Sour*) ali sestavini (*gin, rum, limeta*).
 - **Univerzalni uvoz URL-ja & slike po korakih** — v **Configure → Uvozi recept z URL-ja** lahko uvoziš recept s kateregakoli portala s podporo za `schema.org/Recipe` (npr. `seriouseats.com`, `kulinarika.net` …). Če recept vsebuje slike posameznih korakov, se prikažejo pod korakom s klikom za povečavo.
 - **Zaloga doma (`📦 Zaloga`: `🍹 Moj bar` & `🧊 Moje sestavine`)** — vodi evidenco pijač in sestavin doma. Pri iskanju preklapljaj med **`Ves katalog`** in **`Iz moje zaloge`**; pri vsakem receptu se ob razpoložljivih sestavinah prikaže oznaka **`✓ Doma`**, gumb **`+ Dodaj manjkajoče na seznam`** pa na `todo` pošlje samo tisto, česar nimaš.
 - **»Moja kuharica (`★`)« samo za izbrane** — brskanje po receptih ne polni kuharice; v `Moja kuharica` se shranijo samo recepti, ki jih označiš z **`★`** (ali dodaš na **Danes** pod *Zajtrk, Kosilo, Večerja, Koktajl*).

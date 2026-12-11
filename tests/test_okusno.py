@@ -133,6 +133,31 @@ def test_parse_mntl_search_html() -> None:
     assert res[0]["image"] == "https://www.seriouseats.com/img1.jpg"
 
 
+def test_parse_domacica_and_pequerecetas() -> None:
+    dom_html = """
+    <article><a href="https://domacica.com.hr/zapecene-palacinke-s-orasima/">
+      <img data-lazy-src="https://domacica.com.hr/wp-content/uploads/2024/03/p.jpg" />
+      <h2>Zapečene palačinke s orasima</h2>
+    </a></article>
+    """
+    dom = okusno.parse_domacica_search_html(dom_html)
+    assert len(dom) == 1
+    assert dom[0]["title"] == "Zapečene palačinke s orasima"
+    assert dom[0]["source"] == "domacica.com.hr"
+
+    peq_html = """
+    <li class="bricks-layout-item repeater-item">
+      <a href="https://www.pequerecetas.com/receta/tortillas-de-trigo-caseras/">
+        <img alt="Tortillas caseras" data-src="https://www.pequerecetas.com/wp-content/uploads/2025/10/t.jpg" />
+      </a>
+    </li>
+    """
+    peq = okusno.parse_pequerecetas_search_html(peq_html)
+    assert len(peq) == 1
+    assert peq[0]["title"] == "Tortillas caseras"
+    assert peq[0]["source"] == "pequerecetas.com"
+
+
 async def test_live_okusno() -> None:
     if aiohttp is not None:
         async with aiohttp.ClientSession() as session:
@@ -171,6 +196,7 @@ def main() -> None:
     test_parse_cocktaildb_drink()
     test_universal_recipe_and_step_images()
     test_parse_mntl_search_html()
+    test_parse_domacica_and_pequerecetas()
     asyncio.run(test_live_okusno())
     print("All okusno.py tests passed!")
 

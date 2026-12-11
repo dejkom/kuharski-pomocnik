@@ -336,6 +336,8 @@ def _detect_language(recipe_ld: dict[str, Any], raw_html: str, url: str) -> str:
     host = urlparse(url).netloc.lower()
     if host.endswith(".si") or host.endswith(".je"):
         return "sl"
+    if host.endswith(".hr"):
+        return "hr"
     return "en"
 
 
@@ -501,6 +503,137 @@ async def async_search_allrecipes(
     )
 
 
+_ARTICLE_RE = re.compile(r"<article\b[^>]*>(.*?)</article>", re.IGNORECASE | re.DOTALL)
+_BRICKS_LI_RE = re.compile(
+    r'<li\b[^>]*class=["\'][^"\']*bricks-layout-item[^"\']*["\'][^>]*>(.*?)</li>',
+    re.IGNORECASE | re.DOTALL,
+)
+_HEADING_RE = re.compile(r"<h[1-4]\b[^>]*>(.*?)</h[1-4]>", re.IGNORECASE | re.DOTALL)
+_LAZY_IMG_RE = re.compile(
+    r'(?:data-lazy-src|data-src|src)=["\'](https://[^"\']+\.(?:jpg|jpeg|png|webp)[^"\']*)["\']',
+    re.IGNORECASE,
+)
+
+
+def parse_domacica_search_html(
+    raw_html: str, limit: int = 8
+) -> list[dict[str, Any]]:
+    """Parse search result cards from domacica.com.hr."""
+    results: list[dict[str, Any]] = []
+    seen_urls: set[str] = set()
+
+    for match in _ARTICLE_RE.finditer(raw_html):
+        body = match.group(1)
+        href_m = re.search(
+            r'href=["\'](https://domacica\.com\.hr/[^"\']+)["\']', body, re.IGNORECASE
+        )
+        if not href_m:
+            continue
+        url = href_m.group(1).strip()
+        if any(skip in url for skip in ("/feed/", "/category/", "/tag/")) or url in seen_urls:
+            continue
+        seen_urls.add(url)
+
+        title_m = _HEADING_RE.search(body)
+        title = strip_html(title_m.group(1)) if title_m else ""
+        if not title:
+            continue
+
+        img_m = _LAZY_IMG_RE.search(body)
+        image = img_m.group(1).strip() if img_m else ""
+        slug = url.rstrip("/").rsplit("/", 1)[-1] or "recipe"
+
+        results.append(
+            {
+                "id": slug,
+                "url": url,
+                "title": title,
+                "image": image,
+                "category": "domacica.com.hr",
+                "source": "domacica.com.hr",
+            }
+        )
+        if len(results) >= limit:
+            break
+
+    return results
+
+
+def parse_pequerecetas_search_html(
+    raw_html: str, limit: int = 8
+) -> list[dict[str, Any]]:
+    """Parse search result cards from pequerecetas.com."""
+    results: list[dict[str, Any]] = []
+    seen_urls: set[str] = set()
+
+    for match in _BRICKS_LI_RE.finditer(raw_html):
+        body = match.group(1)
+        href_m = re.search(
+            r'href=["\'](https://www\.pequerecetas\.com/receta/[^"\']+)["\']',
+            body,
+            re.IGNORECASE,
+        )
+        if not href_m:
+            continue
+        url = href_m.group(1).strip()
+        if url in seen_urls:
+            continue
+        seen_urls.add(url)
+
+        title_m = _HEADING_RE.search(body)
+        title = strip_html(title_m.group(1)) if title_m else ""
+        if not title:
+            alt_m = re.search(r'alt=["\']([^"\']+)["\']', body, re.IGNORECASE)
+            title = html.unescape(alt_m.group(1)).strip() if alt_m else ""
+        if not title:
+            continue
+
+        img_m = _LAZY_IMG_RE.search(body)
+        image = img_m.group(1).strip() if img_m else ""
+        slug = url.rstrip("/").rsplit("/", 1)[-1] or "recipe"
+
+        results.append(
+            {
+                "id": slug,
+                "url": url,
+                "title": title,
+                "image": image,
+                "category": "pequerecetas.com",
+                "source": "pequerecetas.com",
+            }
+        )
+        if len(results) >= limit:
+            break
+
+    return results
+
+
+async def async_search_domacica(
+    session: aiohttp.ClientSession, query: str, limit: int = 8
+) -> list[dict[str, Any]]:
+    """Search domacica.com.hr for recipes."""
+    url = f"https://domacica.com.hr/?s={quote_plus(query.strip())}"
+    async with session.get(
+        url, headers=DEFAULT_HEADERS, timeout=aiohttp.ClientTimeout(total=12)
+    ) as resp:
+        resp.raise_for_status()
+        raw_html = await resp.text()
+    return parse_domacica_search_html(raw_html, limit=limit)
+
+
+async def async_search_pequerecetas(
+    session: aiohttp.ClientSession, query: str, limit: int = 8
+) -> list[dict[str, Any]]:
+    """Search pequerecetas.com for recipes."""
+    url = f"https://www.pequerecetas.com/?s={quote_plus(query.strip())}"
+    async with session.get(
+        url, headers=DEFAULT_HEADERS, timeout=aiohttp.ClientTimeout(total=12)
+    ) as resp:
+        resp.raise_for_status()
+        raw_html = await resp.text()
+    return parse_pequerecetas_search_html(raw_html, limit=limit)
+
+
 async def async_search_multi(
     session: aiohttp.ClientSession,
     query: str,
@@ -508,7 +641,8 @@ async def async_search_multi(
     limit: int = 12,
 ) -> list[dict[str, Any]]:
     """Search across all enabled recipe sources concurrently and interleave results."""
-    enabled = [s for s in (sources or ["okusno"]) if s in ("okusno", "seriouseats", "allrecipes")]
+    valid = ("okusno", "domacica", "pequerecetas", "seriouseats", "allrecipes")
+    enabled = [s for s in (sources or ["okusno"]) if s in valid]
     if not enabled:
         enabled = ["okusno"]
 
@@ -517,6 +651,10 @@ async def async_search_multi(
     for src in enabled:
         if src == "okusno":
             tasks.append(async_search_recipes(session, query, limit=per_source_limit))
+        elif src == "domacica":
+            tasks.append(async_search_domacica(session, query, limit=per_source_limit))
+        elif src == "pequerecetas":
+            tasks.append(async_search_pequerecetas(session, query, limit=per_source_limit))
         elif src == "seriouseats":
             tasks.append(async_search_seriouseats(session, query, limit=per_source_limit))
         elif src == "allrecipes":

@@ -100,6 +100,8 @@ def _build_schema(
         SelectSelectorConfig(
             options=[
                 SelectOptionDict(value="okusno", label="Okusno.je (SL)"),
+                SelectOptionDict(value="domacica", label="Domaćica (HR)"),
+                SelectOptionDict(value="pequerecetas", label="Pequerecetas (ES)"),
                 SelectOptionDict(value="seriouseats", label="Serious Eats (EN)"),
                 SelectOptionDict(value="allrecipes", label="Allrecipes (EN)"),
             ],
