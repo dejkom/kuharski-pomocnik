@@ -315,6 +315,59 @@ class AddToTodoTool(llm.Tool):
         return {"added": added}
 
 
+class ManageInventoryTool(llm.Tool):
+    """Tool to manage my_bar (drinks) and my_pantry (food) inventory."""
+
+    name = "kuharski_manage_inventory"
+    description = (
+        "Dodaja, odstranjuje ali prebere sestavine v zalogi uporabnika "
+        "(inventory='bar' za Moj bar / pijače, inventory='pantry' za Moje sestavine / hrana)."
+    )
+    parameters = vol.Schema(
+        {
+            vol.Required("action"): vol.In(["add", "remove", "list"]),
+            vol.Required("inventory"): vol.In(["bar", "pantry"]),
+            vol.Optional("items"): [str],
+        }
+    )
+
+    async def async_call(
+        self,
+        hass: HomeAssistant,
+        tool_input: llm.ToolInput,
+        llm_context: llm.LLMContext,
+    ) -> dict[str, Any]:
+        manager = _get_manager(hass)
+        inv = tool_input.tool_args["inventory"]
+        act = tool_input.tool_args["action"]
+        items = tool_input.tool_args.get("items") or []
+        if act == "list":
+            current = manager.my_bar if inv == "bar" else manager.my_pantry
+            return {"inventory": inv, "items": list(current)}
+        updated = await manager.async_update_inventory(inv, act, items)
+        return {"inventory": inv, "action": act, "items": updated}
+
+
+class AddItemToTodoTool(llm.Tool):
+    """Tool to add specific items (e.g. out-of-stock) to the shopping list."""
+
+    name = "kuharski_add_item_to_todo"
+    description = "Doda določene izdelke (npr. mleko, gin) na nakupovalni seznam."
+    parameters = vol.Schema({vol.Required("items"): [str]})
+
+    async def async_call(
+        self,
+        hass: HomeAssistant,
+        tool_input: llm.ToolInput,
+        llm_context: llm.LLMContext,
+    ) -> dict[str, Any]:
+        manager = _get_manager(hass)
+        added = await manager.async_add_ingredients_to_todo(
+            items=tool_input.tool_args["items"]
+        )
+        return {"added": added, "items": tool_input.tool_args["items"]}
+
+
 class KuharskiLLMAPI(llm.API):
     """LLM API exposing Kuharski pomočnik tools to Home Assistant Assist."""
 
@@ -356,6 +409,12 @@ class KuharskiLLMAPI(llm.API):
                 "zanašaj na prejšnji recept iz zgodovine pogovora — za 'naslednji korak', "
                 "'prejšnji korak', 'trenutni korak' ali 'sestavine' VEDNO pokliči ustrezno orodje "
                 "in uporabi recept, ki ga vrne orodje.\n"
+                "Če uporabnik reče, da je nečesa zmanjkalo (npr. 'Zmanjkalo je mleka', 'Nimam več gina'), "
+                "najprej pokliči kuharski_manage_inventory(action='remove', ...) in ga nato VEDNO vprašaj: "
+                "'Ali naj to dodam na nakupovalni seznam?'. Če potrdi, pokliči kuharski_add_item_to_todo.\n"
+                "Ko uporabnik sprašuje kaj lahko naredi 'iz moje zaloge' ali 'iz mojega bara', najprej "
+                "preberi zalogo s kuharski_manage_inventory(action='list', ...) in nato pokliči "
+                "kuharski_search_by_ingredients.\n"
                 "Ko vrneš korak, ki vsebuje 'suggested_timers', uporabniku preberi korak in ga "
                 "vedno prijazno vprašaj, ali želi zagnati predlagani časovnik (npr. 'Ta korak traja "
                 "2 minuti, naj zaženem časovnik?'). Če potrdi, pokliči kuharski_start_cooking_timer."
@@ -372,5 +431,7 @@ class KuharskiLLMAPI(llm.API):
                 GetIngredientsTool(),
                 StartCookingTimerTool(),
                 AddToTodoTool(),
+                ManageInventoryTool(),
+                AddItemToTodoTool(),
             ],
         )

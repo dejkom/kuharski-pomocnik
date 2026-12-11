@@ -319,6 +319,43 @@ def _async_register_ws(hass: HomeAssistant) -> None:
         except Exception as err:  # noqa: BLE001
             connection.send_error(msg["id"], "speak_failed", str(err))
 
+    @websocket_api.websocket_command(
+        {
+            vol.Required("type"): f"{DOMAIN}/update_inventory",
+            vol.Required("inventory"): vol.In(["bar", "pantry"]),
+            vol.Required("action"): vol.In(["add", "remove"]),
+            vol.Required("items"): [str],
+        }
+    )
+    @websocket_api.async_response
+    async def ws_update_inventory(
+        hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+    ) -> None:
+        manager = _get_manager(hass)
+        await manager.async_update_inventory(
+            msg["inventory"], msg["action"], msg["items"]
+        )
+        connection.send_result(msg["id"], manager.get_full_state())
+
+    @websocket_api.websocket_command(
+        {
+            vol.Required("type"): f"{DOMAIN}/search_from_inventory",
+            vol.Required("mode"): vol.In(["food", "cocktail"]),
+        }
+    )
+    @websocket_api.async_response
+    async def ws_search_from_inventory(
+        hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+    ) -> None:
+        manager = _get_manager(hass)
+        mode = msg["mode"]
+        items = manager.my_bar if mode == "cocktail" else manager.my_pantry
+        try:
+            results = await manager.async_search_by_ingredients(items, mode=mode)
+            connection.send_result(msg["id"], {"results": results})
+        except Exception as err:  # noqa: BLE001
+            connection.send_error(msg["id"], "search_failed", str(err))
+
     for cmd in (
         ws_get_state,
         ws_search,
@@ -334,6 +371,8 @@ def _async_register_ws(hass: HomeAssistant) -> None:
         ws_cancel_timer,
         ws_add_to_todo,
         ws_speak_step,
+        ws_update_inventory,
+        ws_search_from_inventory,
     ):
         websocket_api.async_register_command(hass, cmd)
 
@@ -433,6 +472,14 @@ def _async_register_services(hass: HomeAssistant) -> None:
         added = await manager.async_add_ingredients_to_todo(call.data.get("todo_entity"))
         return {"added": added}
 
+    async def svc_import_url(call: ServiceCall) -> ServiceResponse:
+        manager = _get_manager(hass)
+        recipe = await manager.async_load_recipe(
+            call.data["url"],
+            save_to_cookbook=bool(call.data.get("save_to_cookbook", True)),
+        )
+        return {"recipe": recipe["title"], "url": recipe["url"]}
+
     hass.services.async_register(
         DOMAIN,
         "search_recipes",
@@ -507,5 +554,17 @@ def _async_register_services(hass: HomeAssistant) -> None:
         "add_ingredients_to_todo",
         svc_add_to_todo,
         schema=vol.Schema({vol.Optional("todo_entity"): cv.entity_id}),
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        "import_url",
+        svc_import_url,
+        schema=vol.Schema(
+            {
+                vol.Required("url"): cv.string,
+                vol.Optional("save_to_cookbook", default=True): cv.boolean,
+            }
+        ),
         supports_response=SupportsResponse.OPTIONAL,
     )

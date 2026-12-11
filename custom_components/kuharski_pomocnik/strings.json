@@ -3,10 +3,13 @@
     "step": {
       "user": {
         "title": "Kuharski pomočnik",
-        "description": "Nastavi opcijski glasovni satelit za obvestila ob izteku časovnika in nakupovalni seznam.",
+        "description": "Nastavi glasovni satelit, nakupovalni seznam, Assist pipeline-e (za zaznavo podprtih jezikov in TTS glasov) ter AI prevod.",
         "data": {
-          "notify_satellite": "Glasovni satelit za obvestila (opcijsko)",
-          "todo_entity": "Nakupovalni seznam (opcijsko)"
+          "notify_satellite": "Glasovni satelit za obvestila in branje (opcijsko)",
+          "todo_entity": "Nakupovalni seznam (opcijsko)",
+          "pipelines": "Assist pipeline-i (prvi določa glavni jezik)",
+          "ai_task_entity": "AI Task za samodejni prevod (opcijsko)",
+          "auto_translate": "Vedno prevedi tuje recepte v glavni jezik"
         }
       }
     },
@@ -17,12 +20,36 @@
   "options": {
     "step": {
       "init": {
-        "title": "Možnosti – Kuharski pomočnik",
+        "title": "Kuharski pomočnik",
+        "menu_options": {
+          "settings": "Nastavitve",
+          "import_url": "Uvozi recept z URL-ja"
+        }
+      },
+      "settings": {
+        "title": "Nastavitve – Kuharski pomočnik",
         "data": {
-          "notify_satellite": "Glasovni satelit za obvestila (opcijsko)",
-          "todo_entity": "Nakupovalni seznam (opcijsko)"
+          "notify_satellite": "Glasovni satelit za obvestila in branje (opcijsko)",
+          "todo_entity": "Nakupovalni seznam (opcijsko)",
+          "pipelines": "Assist pipeline-i (prvi določa glavni jezik)",
+          "ai_task_entity": "AI Task za samodejni prevod (opcijsko)",
+          "auto_translate": "Vedno prevedi tuje recepte v glavni jezik"
+        }
+      },
+      "import_url": {
+        "title": "Uvozi recept z URL-ja",
+        "description": "Prilepi povezavo do recepta s kateregakoli portala (npr. okusno.je, kulinarika.net, seriouseats.com ...).",
+        "data": {
+          "url": "URL recepta",
+          "save_to_cookbook": "Takoj shrani v Moja kuharica (★)"
         }
       }
+    },
+    "error": {
+      "import_failed": "Recepta s tega URL-ja ni bilo mogoče uvoziti."
+    },
+    "abort": {
+      "import_success": "Recept je bil uspešno uvožen in odprt!"
     }
   }
 }

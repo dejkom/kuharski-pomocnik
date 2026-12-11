@@ -107,3 +107,19 @@ add_ingredients_to_todo:
       selector:
         entity:
           domain: todo
+
+import_url:
+  name: Uvozi recept z URL-ja
+  description: Uvozi recept s kateregakoli portala s podporo za schema.org/Recipe.
+  fields:
+    url:
+      name: URL recepta
+      required: true
+      selector:
+        text:
+    save_to_cookbook:
+      name: Shrani v Moja kuharica
+      required: false
+      default: true
+      selector:
+        boolean:

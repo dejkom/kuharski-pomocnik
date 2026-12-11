@@ -3,10 +3,13 @@
     "step": {
       "user": {
         "title": "Cooking Assistant (Kuharski pomočnik)",
-        "description": "Optionally select a voice satellite for timer notifications and a shopping list.",
+        "description": "Configure voice satellite, shopping list, Assist pipelines (for supported languages & TTS voices), and AI translation.",
         "data": {
-          "notify_satellite": "Voice satellite for timer announcements (optional)",
-          "todo_entity": "Shopping list entity (optional)"
+          "notify_satellite": "Voice satellite for announcements and reading (optional)",
+          "todo_entity": "Shopping list entity (optional)",
+          "pipelines": "Assist pipelines (first sets primary language)",
+          "ai_task_entity": "AI Task for auto-translation (optional)",
+          "auto_translate": "Always translate foreign recipes to primary language"
         }
       }
     },
@@ -17,12 +20,36 @@
   "options": {
     "step": {
       "init": {
-        "title": "Kuharski pomočnik Options",
+        "title": "Kuharski pomočnik",
+        "menu_options": {
+          "settings": "Settings",
+          "import_url": "Import recipe from URL"
+        }
+      },
+      "settings": {
+        "title": "Kuharski pomočnik Settings",
         "data": {
-          "notify_satellite": "Voice satellite for timer announcements (optional)",
-          "todo_entity": "Shopping list entity (optional)"
+          "notify_satellite": "Voice satellite for announcements and reading (optional)",
+          "todo_entity": "Shopping list entity (optional)",
+          "pipelines": "Assist pipelines (first sets primary language)",
+          "ai_task_entity": "AI Task for auto-translation (optional)",
+          "auto_translate": "Always translate foreign recipes to primary language"
+        }
+      },
+      "import_url": {
+        "title": "Import recipe from URL",
+        "description": "Paste a recipe URL from any schema.org/Recipe website.",
+        "data": {
+          "url": "Recipe URL",
+          "save_to_cookbook": "Save to My Cookbook (★) immediately"
         }
       }
+    },
+    "error": {
+      "import_failed": "Could not import a recipe from this URL."
+    },
+    "abort": {
+      "import_success": "Recipe imported and opened!"
     }
   }
 }

@@ -7,6 +7,16 @@ const MEAL_LABELS = {
 
 const QUICK_CHIPS = ["Palačinke", "Golaž", "Rižota", "Jabolčni zavitek", "Lazanja"];
 const COCKTAIL_CHIPS = ["Negroni", "Espresso Martini", "Whiskey Sour", "Mojito", "Margarita", "Old Fashioned"];
+const BAR_CHIPS = ["Gin", "Rum", "Vodka", "Tequila", "Whiskey", "Campari", "Aperol", "Sweet Vermouth", "Limeta", "Limona", "Meta", "Tonik"];
+const PANTRY_CHIPS = ["Jajca", "Mleko", "Moka", "Maslo", "Čebula", "Česen", "Piščanec", "Riž", "Testenine", "Paradižnik", "Smetana", "Sir"];
+
+function isIngredientInInventory(ingText, inventoryList) {
+  const lower = String(ingText || "").toLowerCase();
+  return (inventoryList || []).some((item) => {
+    const k = String(item || "").trim().toLowerCase();
+    return k.length >= 2 && lower.includes(k);
+  });
+}
 
 function escapeHtml(str) {
   if (str === null || str === undefined) return "";
@@ -81,6 +91,8 @@ class KuharskiPomocnikCard extends HTMLElement {
     this._toast = null;
     this._showAllSteps = false;
     this._showCustomTimer = false;
+    this._useInventorySearch = false;
+    this._lightboxImg = null;
     this._servingsOverride = null;
     this._servingsRecipeId = null;
     this._lastUpdatedAt = null;
@@ -338,18 +350,49 @@ class KuharskiPomocnikCard extends HTMLElement {
     }
   }
 
+  async _updateInventory(inventory, action, items) {
+    const state = await this._ws("kuharski_pomocnik/update_inventory", {
+      inventory,
+      action,
+      items,
+    });
+    if (state) {
+      this._state = state;
+      this._render();
+    }
+  }
+
+  async _searchFromInventory(mode) {
+    this._view = "recipes";
+    this._recipeMode = mode === "cocktail" ? "cocktails" : "search";
+    this._useInventorySearch = true;
+    this._searching = true;
+    this._error = null;
+    this._render();
+    try {
+      const res = await this._ws("kuharski_pomocnik/search_from_inventory", { mode });
+      this._searchResults = res?.results || [];
+    } catch (err) {
+      this._error = err?.message || "Iskanje po zalogi ni uspelo.";
+    } finally {
+      this._searching = false;
+      this._render();
+    }
+  }
+
   async _addToTodo() {
     try {
       const recipe = this._getActiveRecipe();
       const base = parseBaseServings(recipe?.servings);
       const factor = base && this._servingsOverride ? this._servingsOverride / base : 1;
       const checked = new Set(this._state?.checked_ingredients || []);
+      const inv = [...(this._state?.my_bar || []), ...(this._state?.my_pantry || [])];
       const items = (recipe?.ingredients || [])
-        .filter((_, idx) => !checked.has(idx))
+        .filter((ing, idx) => !checked.has(idx) && !isIngredientInInventory(ing, inv))
         .map((ing) => scaleIngredient(ing, factor));
 
       const res = await this._ws("kuharski_pomocnik/add_to_todo", { items });
-      this._showToast(`Dodano na nakupovalni seznam: ${res?.added ?? 0} sestavin.`);
+      this._showToast(`Dodano manjkajočih sestavin: ${res?.added ?? 0}.`);
     } catch (err) {
       this._error = err?.message || "Dodajanje na seznam ni uspelo.";
       this._render();
@@ -377,6 +420,7 @@ class KuharskiPomocnikCard extends HTMLElement {
   }
 
   _getActiveRecipe() {
+    if (this._state?.active_recipe) return this._state.active_recipe;
     if (!this._state?.active_recipe_id) return null;
     return (this._state.saved_recipes || []).find(
       (r) => r.id === this._state.active_recipe_id
@@ -814,6 +858,65 @@ class KuharskiPomocnikCard extends HTMLElement {
           font-weight: 600;
           margin-bottom: 10px;
         }
+        .doma-pill {
+          display: inline-block;
+          margin-left: 6px;
+          padding: 1px 7px;
+          border-radius: 999px;
+          font-size: 11px;
+          font-weight: 700;
+          background: rgba(46, 125, 50, 0.15);
+          color: #2e7d32;
+        }
+        .step-images {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px;
+          margin-bottom: 14px;
+        }
+        .step-thumb {
+          width: 110px;
+          height: 82px;
+          object-fit: cover;
+          border-radius: 10px;
+          cursor: zoom-in;
+          border: 1px solid var(--kp-border);
+        }
+        .lightbox {
+          position: fixed;
+          inset: 0;
+          background: rgba(0, 0, 0, 0.85);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          z-index: 9999;
+          padding: 20px;
+          cursor: zoom-out;
+        }
+        .lightbox img {
+          max-width: 100%;
+          max-height: 90vh;
+          border-radius: 14px;
+        }
+        .inv-chip {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          background: var(--kp-bg);
+          border: 1px solid var(--kp-border);
+          padding: 5px 10px;
+          border-radius: 999px;
+          font-size: 13px;
+          font-weight: 500;
+        }
+        .inv-chip button {
+          border: none;
+          background: transparent;
+          color: var(--kp-accent);
+          cursor: pointer;
+          font-weight: 700;
+          padding: 0 2px;
+        }
       </style>
       <ha-card>
         <div class="topbar">
@@ -834,6 +937,7 @@ class KuharskiPomocnikCard extends HTMLElement {
         ${this._view === "cook" ? this._renderCook(state, activeRecipe) : ""}
 
         ${this._renderTimersBar(state.active_timers || [])}
+        ${this._lightboxImg ? `<div class="lightbox" id="kp-lightbox"><img src="${escapeHtml(this._lightboxImg)}" alt="" /></div>` : ""}
       </ha-card>
     `;
 
@@ -910,30 +1014,50 @@ class KuharskiPomocnikCard extends HTMLElement {
         : "Išči na okusno.je (npr. palačinke, golaž)...";
 
     return `
-      <form class="search-bar" id="kp-search-form">
-        <input class="search-input" id="kp-search-input" type="text" placeholder="${placeholder}" value="${escapeHtml(this._searchQuery)}" />
-        <button class="btn-primary" type="submit">${this._searching ? "..." : "Išči"}</button>
-      </form>
+      ${
+        this._recipeMode !== "inventory"
+          ? `<form class="search-bar" id="kp-search-form">
+               <input class="search-input" id="kp-search-input" type="text" placeholder="${placeholder}" value="${escapeHtml(this._searchQuery)}" />
+               <button class="btn-primary" type="submit">${this._searching ? "..." : "Išči"}</button>
+             </form>`
+          : ""
+      }
 
-      <div class="subtabs">
+      <div class="subtabs" style="flex-wrap: wrap;">
         <button class="pill-toggle ${this._recipeMode === "search" ? "active" : ""}" data-rmode="search">Iskanje</button>
         <button class="pill-toggle ${this._recipeMode === "cocktails" ? "active" : ""}" data-rmode="cocktails">🍹 Koktajli</button>
-        <button class="pill-toggle ${this._recipeMode === "saved" ? "active" : ""}" data-rmode="saved">Moja kuharica (${saved.length})</button>
+        <button class="pill-toggle ${this._recipeMode === "saved" ? "active" : ""}" data-rmode="saved">★ Moja kuharica (${saved.length})</button>
+        <button class="pill-toggle ${this._recipeMode === "inventory" ? "active" : ""}" data-rmode="inventory">📦 Zaloga</button>
       </div>
 
-      ${this._searching ? `<div class="empty-box">Iščem recepte ...</div>` : ""}
+      ${
+        isSearchTab
+          ? `<div class="subtabs">
+               <button class="pill-toggle ${!this._useInventorySearch ? "active" : ""}" id="kp-scope-all">Ves katalog</button>
+               <button class="pill-toggle ${this._useInventorySearch ? "active" : ""}" id="kp-scope-inv">Iz moje zaloge</button>
+             </div>`
+          : ""
+      }
+
+      ${this._recipeMode === "inventory" ? this._renderInventory(state) : ""}
+
+      ${this._recipeMode !== "inventory" && this._searching ? `<div class="empty-box">Iščem recepte ...</div>` : ""}
 
       ${
-        !this._searching && !items.length
+        this._recipeMode !== "inventory" && !this._searching && !items.length
           ? `<div class="empty-box">
                <div style="color: var(--kp-text-sub); font-size: 13px;">
-                 ${isSearchTab ? "Vpiši iskalni niz ali izberi predlog:" : "V kuharici še ni shranjenih receptov."}
+                 ${isSearchTab ? "Vpiši iskalni niz ali izberi predlog:" : "V kuharici še ni shranjenih receptov. Označi recept z ★ za shranjevanje."}
                </div>
-               <div class="chips">
-                 ${chips.map((c) => `<button class="chip" data-quick="${escapeHtml(c)}">${escapeHtml(c)}</button>`).join("")}
-               </div>
+               ${
+                 isSearchTab
+                   ? `<div class="chips">
+                        ${chips.map((c) => `<button class="chip" data-quick="${escapeHtml(c)}">${escapeHtml(c)}</button>`).join("")}
+                      </div>`
+                   : ""
+               }
              </div>`
-          : isSearchTab
+          : this._recipeMode !== "inventory" && isSearchTab
           ? `<div class="grid">
                ${items
                  .map(
@@ -941,7 +1065,13 @@ class KuharskiPomocnikCard extends HTMLElement {
                    <div class="tile" data-open-url="${escapeHtml(r.url)}">
                      <div class="tile-img-wrap">
                        ${r.image ? `<img src="${escapeHtml(r.image)}" alt="${escapeHtml(r.title)}" loading="lazy" />` : ""}
-                       ${r.category ? `<span class="meal-pill" style="color: var(--kp-accent);">${escapeHtml(r.category)}</span>` : ""}
+                       ${
+                         r.match_count
+                           ? `<span class="meal-pill" style="color: #2e7d32;">✓ ${r.match_count}/${r.total_queried || r.match_count}</span>`
+                           : r.category
+                           ? `<span class="meal-pill" style="color: var(--kp-accent);">${escapeHtml(r.category)}</span>`
+                           : ""
+                       }
                      </div>
                      <div class="tile-title">${escapeHtml(r.title)}</div>
                    </div>
@@ -949,7 +1079,8 @@ class KuharskiPomocnikCard extends HTMLElement {
                  )
                  .join("")}
              </div>`
-          : `<div class="list">
+          : this._recipeMode === "saved"
+          ? `<div class="list">
               ${items
                 .map(
                   (r) => `
@@ -957,7 +1088,7 @@ class KuharskiPomocnikCard extends HTMLElement {
                     ${r.image ? `<img class="list-thumb" src="${escapeHtml(r.image)}" alt="" loading="lazy" />` : `<div class="list-thumb"></div>`}
                     <div class="list-info">
                       <div class="list-title">${escapeHtml(r.title)}</div>
-                      <div class="list-meta">${escapeHtml(r.category || "Recept")} · okusno.je</div>
+                      <div class="list-meta">${escapeHtml(r.category || "Recept")} · ${escapeHtml(r.source || "okusno.je")}</div>
                     </div>
                     <button class="icon-btn" data-pin-id="${escapeHtml(r.id)}" title="Pripni">${r.pinned ? "★" : "☆"}</button>
                   </div>
@@ -965,7 +1096,52 @@ class KuharskiPomocnikCard extends HTMLElement {
                 )
                 .join("")}
              </div>`
+          : ""
       }
+    `;
+  }
+
+  _renderInventory(state) {
+    const bar = state.my_bar || [];
+    const pantry = state.my_pantry || [];
+    return `
+      <div class="cook-columns">
+        <div class="panel">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+            <span class="section-label">🍹 Moj bar (${bar.length})</span>
+            <button class="pill-toggle" id="kp-find-bar">Najdi koktajle →</button>
+          </div>
+          <form class="search-bar" id="kp-bar-form">
+            <input class="search-input" id="kp-bar-input" type="text" placeholder="Dodaj pijačo (npr. Gin)..." />
+            <button class="btn-primary" type="submit">+</button>
+          </form>
+          <div class="chips" style="justify-content: flex-start; margin-bottom: 10px;">
+            ${bar.map((item) => `<span class="inv-chip">${escapeHtml(item)} <button data-inv-del="bar" data-inv-val="${escapeHtml(item)}">✕</button></span>`).join("")}
+          </div>
+          <div style="font-size: 12px; color: var(--kp-text-sub); margin-bottom: 4px;">Hitri predlogi:</div>
+          <div class="chips" style="justify-content: flex-start; margin-top: 4px;">
+            ${BAR_CHIPS.filter((c) => !bar.some((b) => b.toLowerCase() === c.toLowerCase())).map((c) => `<button class="chip" data-inv-add="bar" data-inv-val="${escapeHtml(c)}">+ ${escapeHtml(c)}</button>`).join("")}
+          </div>
+        </div>
+
+        <div class="panel">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+            <span class="section-label">🧊 Moje sestavine (${pantry.length})</span>
+            <button class="pill-toggle" id="kp-find-pantry">Najdi recepte →</button>
+          </div>
+          <form class="search-bar" id="kp-pantry-form">
+            <input class="search-input" id="kp-pantry-input" type="text" placeholder="Dodaj sestavino (npr. Piščanec)..." />
+            <button class="btn-primary" type="submit">+</button>
+          </form>
+          <div class="chips" style="justify-content: flex-start; margin-bottom: 10px;">
+            ${pantry.map((item) => `<span class="inv-chip">${escapeHtml(item)} <button data-inv-del="pantry" data-inv-val="${escapeHtml(item)}">✕</button></span>`).join("")}
+          </div>
+          <div style="font-size: 12px; color: var(--kp-text-sub); margin-bottom: 4px;">Hitri predlogi:</div>
+          <div class="chips" style="justify-content: flex-start; margin-top: 4px;">
+            ${PANTRY_CHIPS.filter((c) => !pantry.some((p) => p.toLowerCase() === c.toLowerCase())).map((c) => `<button class="chip" data-inv-add="pantry" data-inv-val="${escapeHtml(c)}">+ ${escapeHtml(c)}</button>`).join("")}
+          </div>
+        </div>
+      </div>
     `;
   }
 
@@ -985,6 +1161,7 @@ class KuharskiPomocnikCard extends HTMLElement {
     const curStep = steps[curIdx];
     const pct = steps.length ? Math.round(((curIdx + 1) / steps.length) * 100) : 0;
     const checked = new Set(state.checked_ingredients || []);
+    const inv = [...(state.my_bar || []), ...(state.my_pantry || [])];
     const baseServings = parseBaseServings(recipe.servings);
     const activeServings = this._servingsOverride || baseServings;
     const scaleFactor = baseServings && activeServings ? activeServings / baseServings : 1;
@@ -1033,13 +1210,13 @@ class KuharskiPomocnikCard extends HTMLElement {
           <div class="section-label" style="margin-bottom: 8px;">Sestavine</div>
           <div>
             ${(recipe.ingredients || [])
-              .map(
-                (ing, idx) =>
-                  `<div class="ing-item ${checked.has(idx) ? "checked" : ""}" data-ing-idx="${idx}">${formatIngredient(scaleIngredient(ing, scaleFactor))}</div>`
-              )
+              .map((ing, idx) => {
+                const inHome = isIngredientInInventory(ing, inv);
+                return `<div class="ing-item ${checked.has(idx) ? "checked" : ""}" data-ing-idx="${idx}">${formatIngredient(scaleIngredient(ing, scaleFactor))}${inHome ? `<span class="doma-pill">✓ Doma</span>` : ""}</div>`;
+              })
               .join("")}
           </div>
-          <button class="btn-secondary" id="kp-add-todo" style="width: 100%; margin-top: 10px;">+ Dodaj na nakupovalni seznam</button>
+          <button class="btn-secondary" id="kp-add-todo" style="width: 100%; margin-top: 10px;">+ Dodaj manjkajoče na seznam</button>
         </div>
 
         <div class="panel">
@@ -1066,6 +1243,18 @@ class KuharskiPomocnikCard extends HTMLElement {
           ${
             curStep
               ? `<div class="step-text">${escapeHtml(curStep.text)}</div>
+                 ${
+                   (curStep.images || []).length
+                     ? `<div class="step-images">
+                          ${curStep.images
+                            .map(
+                              (img) =>
+                                `<img class="step-thumb" src="${escapeHtml(img)}" data-zoom-img="${escapeHtml(img)}" alt="" loading="lazy" />`
+                            )
+                            .join("")}
+                        </div>`
+                     : ""
+                 }
                  ${
                    (curStep.timers || []).length
                      ? `<div class="step-timers">
@@ -1253,6 +1442,63 @@ class KuharskiPomocnikCard extends HTMLElement {
       el.addEventListener("click", () =>
         this._cancelTimer(el.getAttribute("data-cancel-timer"))
       );
+    });
+
+    root.getElementById("kp-scope-all")?.addEventListener("click", () => {
+      this._useInventorySearch = false;
+      this._render();
+    });
+
+    root.getElementById("kp-scope-inv")?.addEventListener("click", () => {
+      const mode = this._recipeMode === "cocktails" ? "cocktail" : "food";
+      this._searchFromInventory(mode);
+    });
+
+    root.getElementById("kp-find-bar")?.addEventListener("click", () =>
+      this._searchFromInventory("cocktail")
+    );
+    root.getElementById("kp-find-pantry")?.addEventListener("click", () =>
+      this._searchFromInventory("food")
+    );
+
+    root.getElementById("kp-bar-form")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const val = (root.getElementById("kp-bar-input")?.value || "").trim();
+      if (val) this._updateInventory("bar", "add", [val]);
+    });
+
+    root.getElementById("kp-pantry-form")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const val = (root.getElementById("kp-pantry-input")?.value || "").trim();
+      if (val) this._updateInventory("pantry", "add", [val]);
+    });
+
+    root.querySelectorAll("[data-inv-add]").forEach((el) => {
+      el.addEventListener("click", () =>
+        this._updateInventory(el.getAttribute("data-inv-add"), "add", [
+          el.getAttribute("data-inv-val"),
+        ])
+      );
+    });
+
+    root.querySelectorAll("[data-inv-del]").forEach((el) => {
+      el.addEventListener("click", () =>
+        this._updateInventory(el.getAttribute("data-inv-del"), "remove", [
+          el.getAttribute("data-inv-val"),
+        ])
+      );
+    });
+
+    root.querySelectorAll("[data-zoom-img]").forEach((el) => {
+      el.addEventListener("click", () => {
+        this._lightboxImg = el.getAttribute("data-zoom-img");
+        this._render();
+      });
+    });
+
+    root.getElementById("kp-lightbox")?.addEventListener("click", () => {
+      this._lightboxImg = null;
+      this._render();
     });
   }
 }

@@ -6,7 +6,7 @@ import html
 import json
 import re
 from typing import Any
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlparse
 
 import aiohttp
 
@@ -252,40 +252,104 @@ def parse_search_html(raw_html: str, limit: int = 12) -> list[dict[str, Any]]:
     return results
 
 
+def _is_recipe_type(node: Any) -> bool:
+    """Return True if a JSON-LD node represents a Recipe."""
+    if not isinstance(node, dict):
+        return False
+    t = node.get("@type")
+    if isinstance(t, str):
+        return t == "Recipe"
+    if isinstance(t, list):
+        return "Recipe" in t
+    return False
+
+
 def _find_recipe_ld(blocks: list[Any]) -> dict[str, Any] | None:
     """Find the schema.org/Recipe object inside JSON-LD blocks."""
     for block in blocks:
         if isinstance(block, dict):
-            if block.get("@type") == "Recipe":
+            if _is_recipe_type(block):
                 return block
             graph = block.get("@graph")
             if isinstance(graph, list):
                 for node in graph:
-                    if isinstance(node, dict) and node.get("@type") == "Recipe":
+                    if _is_recipe_type(node):
                         return node
         elif isinstance(block, list):
             for node in block:
-                if isinstance(node, dict) and node.get("@type") == "Recipe":
+                if _is_recipe_type(node):
                     return node
     return None
 
 
+def _extract_image_urls(raw_img: Any) -> list[str]:
+    """Extract a list of image URLs from a string, dict, or list."""
+    urls: list[str] = []
+    if isinstance(raw_img, str):
+        if raw_img.strip():
+            urls.append(raw_img.strip())
+    elif isinstance(raw_img, dict):
+        u = raw_img.get("url") or raw_img.get("contentUrl")
+        if isinstance(u, str) and u.strip():
+            urls.append(u.strip())
+    elif isinstance(raw_img, list):
+        for item in raw_img:
+            urls.extend(_extract_image_urls(item))
+    return list(dict.fromkeys(urls))
+
+
+def _flatten_instructions(raw_instructions: Any) -> list[tuple[str, list[str]]]:
+    """Flatten HowToSection / HowToStep / string instructions into (text, images) pairs."""
+    items: list[tuple[str, list[str]]] = []
+    if not isinstance(raw_instructions, list):
+        if isinstance(raw_instructions, str) and raw_instructions.strip():
+            items.append((raw_instructions, []))
+        return items
+
+    for node in raw_instructions:
+        if isinstance(node, dict):
+            node_type = node.get("@type")
+            is_section = node_type == "HowToSection" or (
+                isinstance(node_type, list) and "HowToSection" in node_type
+            )
+            if is_section and isinstance(node.get("itemListElement"), list):
+                items.extend(_flatten_instructions(node["itemListElement"]))
+                continue
+            raw_text = str(node.get("text") or node.get("name") or "")
+            imgs = _extract_image_urls(node.get("image"))
+            if raw_text.strip():
+                items.append((raw_text, imgs))
+        elif isinstance(node, str) and node.strip():
+            items.append((node, []))
+    return items
+
+
+def _detect_language(recipe_ld: dict[str, Any], raw_html: str, url: str) -> str:
+    """Detect 2-letter recipe language from JSON-LD, HTML lang, or domain."""
+    in_lang = recipe_ld.get("inLanguage")
+    if isinstance(in_lang, str) and in_lang.strip():
+        return in_lang.strip()[:2].lower()
+    html_lang = re.search(r'<html[^>]*\blang=["\']?([a-zA-Z-]+)', raw_html, re.IGNORECASE)
+    if html_lang:
+        return html_lang.group(1)[:2].lower()
+    host = urlparse(url).netloc.lower()
+    if host.endswith(".si") or host.endswith(".je"):
+        return "sl"
+    return "en"
+
+
 def parse_recipe_html(raw_html: str, url: str) -> dict[str, Any]:
-    """Parse a full recipe from okusno.je HTML."""
+    """Parse a full recipe from any schema.org/Recipe HTML page."""
     blocks = _extract_ld_json_blocks(raw_html)
     recipe_ld = _find_recipe_ld(blocks)
     if not recipe_ld:
         raise ValueError(f"Recepta ni bilo mogoče razčleniti z naslova: {url}")
 
-    slug = url.rstrip("/").rsplit("/", 1)[-1]
+    slug = url.rstrip("/").rsplit("/", 1)[-1] or "recipe"
+    host = urlparse(url).netloc.removeprefix("www.") or "web"
 
-    raw_image = recipe_ld.get("image")
-    if isinstance(raw_image, list) and raw_image:
-        image = str(raw_image[0])
-    elif isinstance(raw_image, dict):
-        image = str(raw_image.get("url") or "")
-    else:
-        image = str(raw_image or "")
+    images = _extract_image_urls(recipe_ld.get("image"))
+    image = images[0] if images else ""
 
     ingredients: list[str] = []
     for ing in recipe_ld.get("recipeIngredient") or []:
@@ -296,12 +360,7 @@ def parse_recipe_html(raw_html: str, url: str) -> dict[str, Any]:
             ingredients.append(cleaned)
 
     steps: list[dict[str, Any]] = []
-    raw_instructions = recipe_ld.get("recipeInstructions") or []
-    for item in raw_instructions:
-        if isinstance(item, dict):
-            raw_text = str(item.get("text") or "")
-        else:
-            raw_text = str(item)
+    for raw_text, step_imgs in _flatten_instructions(recipe_ld.get("recipeInstructions")):
         clean_text = strip_html(raw_text)
         if not clean_text:
             continue
@@ -309,6 +368,7 @@ def parse_recipe_html(raw_html: str, url: str) -> dict[str, Any]:
             {
                 "index": len(steps),
                 "text": clean_text,
+                "images": step_imgs,
                 "timers": extract_timers_from_step(clean_text),
             }
         )
@@ -332,7 +392,8 @@ def parse_recipe_html(raw_html: str, url: str) -> dict[str, Any]:
         "total_minutes": parse_iso_duration(recipe_ld.get("totalTime")),
         "ingredients": ingredients,
         "steps": steps,
-        "source": "okusno.je",
+        "language": _detect_language(recipe_ld, raw_html, url),
+        "source": host,
     }
 
 
@@ -428,6 +489,7 @@ def _parse_cocktaildb_drink(drink: dict[str, Any]) -> dict[str, Any]:
         {
             "index": idx,
             "text": sent,
+            "images": [],
             "timers": extract_timers_from_step(sent),
         }
         for idx, sent in enumerate(sentences)
@@ -461,6 +523,7 @@ def _parse_cocktaildb_drink(drink: dict[str, Any]) -> dict[str, Any]:
         "total_minutes": 5,
         "ingredients": ingredients,
         "steps": steps,
+        "language": "en",
         "source": "thecocktaildb.com",
     }
 
@@ -558,6 +621,10 @@ async def async_search_by_ingredients(
                     counts[url] = counts.get(url, 0) + 1
                     by_url.setdefault(url, item)
         ranked = sorted(by_url.values(), key=lambda it: -counts.get(it["url"], 0))
+        total_q = len(cleaned[:4])
+        for item in ranked:
+            item["match_count"] = counts.get(item["url"], 0)
+            item["total_queried"] = total_q
         return ranked[:limit]
 
     results = await async_search_recipes(session, " ".join(cleaned), limit=limit)

@@ -79,6 +79,45 @@ def test_parse_cocktaildb_drink() -> None:
     assert okusno._translate_cocktail_ingredient("limeta") == "Lime"
 
 
+def test_universal_recipe_and_step_images() -> None:
+    html = """
+    <html lang="en-US">
+    <head>
+      <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": ["Recipe"],
+        "name": "Serious Eats Pancakes",
+        "image": ["https://example.com/main.jpg"],
+        "recipeIngredient": ["200 g flour", "2 eggs"],
+        "recipeInstructions": [
+          {
+            "@type": "HowToSection",
+            "name": "Batter",
+            "itemListElement": [
+              {
+                "@type": "HowToStep",
+                "text": "Whisk dry ingredients for 2 min.",
+                "image": {"@type": "ImageObject", "url": "https://example.com/step1.jpg"}
+              }
+            ]
+          }
+        ]
+      }
+      </script>
+    </head>
+    <body></body>
+    </html>
+    """
+    parsed = okusno.parse_recipe_html(html, "https://www.seriouseats.com/pancakes-recipe")
+    assert parsed["title"] == "Serious Eats Pancakes"
+    assert parsed["language"] == "en"
+    assert parsed["source"] == "seriouseats.com"
+    assert len(parsed["steps"]) == 1
+    assert parsed["steps"][0]["images"] == ["https://example.com/step1.jpg"]
+    assert parsed["steps"][0]["timers"][0]["seconds"] == 120
+
+
 async def test_live_okusno() -> None:
     if aiohttp is not None:
         async with aiohttp.ClientSession() as session:
@@ -115,6 +154,7 @@ def main() -> None:
     test_parse_iso_duration()
     test_extract_timers()
     test_parse_cocktaildb_drink()
+    test_universal_recipe_and_step_images()
     asyncio.run(test_live_okusno())
     print("All okusno.py tests passed!")
 
