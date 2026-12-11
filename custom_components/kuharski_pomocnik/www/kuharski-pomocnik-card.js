@@ -1013,11 +1013,16 @@ class KuharskiPomocnikCard extends HTMLElement {
         ? "Išči koktajl ali sestavino (npr. Negroni, Gin, Whiskey Sour)..."
         : "Išči na okusno.je (npr. palačinke, golaž)...";
 
+    const hasSearchFilter = Boolean(
+      this._searchQuery || this._searchResults.length || this._useInventorySearch
+    );
+
     return `
       ${
         this._recipeMode !== "inventory"
           ? `<form class="search-bar" id="kp-search-form">
                <input class="search-input" id="kp-search-input" type="text" placeholder="${placeholder}" value="${escapeHtml(this._searchQuery)}" />
+               ${hasSearchFilter ? `<button class="btn-secondary" id="kp-clear-search" type="button" title="Počisti iskanje in filtre">✕</button>` : ""}
                <button class="btn-primary" type="submit">${this._searching ? "..." : "Išči"}</button>
              </form>`
           : ""
@@ -1074,6 +1079,7 @@ class KuharskiPomocnikCard extends HTMLElement {
                        }
                      </div>
                      <div class="tile-title">${escapeHtml(r.title)}</div>
+                     ${r.source ? `<div style="font-size: 11px; color: var(--kp-text-sub);">${escapeHtml(r.source)}</div>` : ""}
                    </div>
                  `
                  )
@@ -1343,6 +1349,14 @@ class KuharskiPomocnikCard extends HTMLElement {
         this._doSearch(input?.value || "");
       });
     }
+
+    root.getElementById("kp-clear-search")?.addEventListener("click", () => {
+      this._searchQuery = "";
+      this._searchResults = [];
+      this._useInventorySearch = false;
+      this._error = null;
+      this._render();
+    });
 
     root.querySelectorAll("[data-rmode]").forEach((el) => {
       el.addEventListener("click", () => {

@@ -118,6 +118,21 @@ def test_universal_recipe_and_step_images() -> None:
     assert parsed["steps"][0]["timers"][0]["seconds"] == 120
 
 
+def test_parse_mntl_search_html() -> None:
+    sample_html = """
+    <a class="comp mntl-card-list-card--extendable mntl-document-card mntl-card card"
+       href="https://www.seriouseats.com/chocolate-pancakes-recipe">
+      <div class="card__top"><img data-src="https://www.seriouseats.com/img1.jpg" /></div>
+      <div class="card__content"><span class="card__title-text">Chocolate Pancakes</span></div>
+    </a>
+    """
+    res = okusno.parse_mntl_search_html(sample_html, "seriouseats.com")
+    assert len(res) == 1
+    assert res[0]["title"] == "Chocolate Pancakes"
+    assert res[0]["source"] == "seriouseats.com"
+    assert res[0]["image"] == "https://www.seriouseats.com/img1.jpg"
+
+
 async def test_live_okusno() -> None:
     if aiohttp is not None:
         async with aiohttp.ClientSession() as session:
@@ -155,6 +170,7 @@ def main() -> None:
     test_extract_timers()
     test_parse_cocktaildb_drink()
     test_universal_recipe_and_step_images()
+    test_parse_mntl_search_html()
     asyncio.run(test_live_okusno())
     print("All okusno.py tests passed!")
 

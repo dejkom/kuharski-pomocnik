@@ -9,7 +9,8 @@
           "todo_entity": "Shopping list entity (optional)",
           "pipelines": "Assist pipelines (first sets primary language)",
           "ai_task_entity": "AI Task for auto-translation (optional)",
-          "auto_translate": "Always translate foreign recipes to primary language"
+          "auto_translate": "Always translate foreign recipes to primary language",
+          "recipe_sources": "Recipe search sources"
         }
       }
     },
@@ -33,7 +34,8 @@
           "todo_entity": "Shopping list entity (optional)",
           "pipelines": "Assist pipelines (first sets primary language)",
           "ai_task_entity": "AI Task for auto-translation (optional)",
-          "auto_translate": "Always translate foreign recipes to primary language"
+          "auto_translate": "Always translate foreign recipes to primary language",
+          "recipe_sources": "Recipe search sources"
         }
       },
       "import_url": {

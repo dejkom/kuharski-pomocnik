@@ -9,7 +9,8 @@
           "todo_entity": "Nakupovalni seznam (opcijsko)",
           "pipelines": "Assist pipeline-i (prvi določa glavni jezik)",
           "ai_task_entity": "AI Task za samodejni prevod (opcijsko)",
-          "auto_translate": "Vedno prevedi tuje recepte v glavni jezik"
+          "auto_translate": "Vedno prevedi tuje recepte v glavni jezik",
+          "recipe_sources": "Viri receptov za iskanje"
         }
       }
     },
@@ -33,7 +34,8 @@
           "todo_entity": "Nakupovalni seznam (opcijsko)",
           "pipelines": "Assist pipeline-i (prvi določa glavni jezik)",
           "ai_task_entity": "AI Task za samodejni prevod (opcijsko)",
-          "auto_translate": "Vedno prevedi tuje recepte v glavni jezik"
+          "auto_translate": "Vedno prevedi tuje recepte v glavni jezik",
+          "recipe_sources": "Viri receptov za iskanje"
         }
       },
       "import_url": {

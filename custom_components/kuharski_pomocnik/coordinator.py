@@ -21,7 +21,9 @@ from .const import (
     CONF_AUTO_TRANSLATE,
     CONF_NOTIFY_SATELLITE,
     CONF_PIPELINES,
+    CONF_RECIPE_SOURCES,
     CONF_TODO_ENTITY,
+    DEFAULT_RECIPE_SOURCES,
     EVENT_SEARCH,
     EVENT_TIMER_FINISHED,
     MEAL_SLOTS,
@@ -33,7 +35,7 @@ from .okusno import (
     async_fetch_recipe,
     async_search_by_ingredients,
     async_search_cocktails,
-    async_search_recipes,
+    async_search_multi,
     extract_timers_from_step,
 )
 
@@ -83,6 +85,12 @@ class KuharskiManager:
     def auto_translate(self) -> bool:
         """Return True if foreign recipes should always be translated to primary language."""
         return bool(self._opt(CONF_AUTO_TRANSLATE, False))
+
+    @property
+    def recipe_sources(self) -> list[str]:
+        """Return enabled recipe search sources."""
+        sources = self._opt(CONF_RECIPE_SOURCES)
+        return list(sources) if sources else list(DEFAULT_RECIPE_SOURCES)
 
     def get_configured_pipelines(self) -> list[Any]:
         """Return Assist pipelines ordered by user selection (or all pipelines)."""
@@ -167,9 +175,9 @@ class KuharskiManager:
         self.active_timers.clear()
 
     async def async_search(self, query: str) -> list[dict[str, Any]]:
-        """Search recipes on okusno.je."""
+        """Search recipes across all enabled sources."""
         session = async_get_clientsession(self.hass)
-        results = await async_search_recipes(session, query)
+        results = await async_search_multi(session, query, self.recipe_sources)
         self.last_search_query = query.strip()
         self.last_search_results = results
         self.last_action = "search"

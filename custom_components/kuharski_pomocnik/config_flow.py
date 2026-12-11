@@ -27,7 +27,9 @@ from .const import (
     CONF_AUTO_TRANSLATE,
     CONF_NOTIFY_SATELLITE,
     CONF_PIPELINES,
+    CONF_RECIPE_SOURCES,
     CONF_TODO_ENTITY,
+    DEFAULT_RECIPE_SOURCES,
     DOMAIN,
 )
 
@@ -89,6 +91,22 @@ def _build_schema(
             default=bool(defaults.get(CONF_AUTO_TRANSLATE, False)),
         )
     ] = BooleanSelector()
+    fields[
+        vol.Optional(
+            CONF_RECIPE_SOURCES,
+            default=defaults.get(CONF_RECIPE_SOURCES, DEFAULT_RECIPE_SOURCES),
+        )
+    ] = SelectSelector(
+        SelectSelectorConfig(
+            options=[
+                SelectOptionDict(value="okusno", label="Okusno.je (SL)"),
+                SelectOptionDict(value="seriouseats", label="Serious Eats (EN)"),
+                SelectOptionDict(value="allrecipes", label="Allrecipes (EN)"),
+            ],
+            multiple=True,
+            mode=SelectSelectorMode.DROPDOWN,
+        )
+    )
     return vol.Schema(fields)
 
 

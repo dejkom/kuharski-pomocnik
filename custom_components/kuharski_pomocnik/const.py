@@ -9,8 +9,12 @@ CONF_TODO_ENTITY = "todo_entity"
 CONF_PIPELINES = "pipelines"
 CONF_AI_TASK = "ai_task_entity"
 CONF_AUTO_TRANSLATE = "auto_translate"
+CONF_RECIPE_SOURCES = "recipe_sources"
 
-CARD_VERSION = "1.4.0"
+DEFAULT_RECIPE_SOURCES = ["okusno"]
+AVAILABLE_RECIPE_SOURCES = ("okusno", "seriouseats", "allrecipes")
+
+CARD_VERSION = "1.5.0"
 CARD_URL = f"/{DOMAIN}/kuharski-pomocnik-card.js"
 CARD_JS_URL = f"{CARD_URL}?v={CARD_VERSION}"
 EVENT_TIMER_FINISHED = f"{DOMAIN}_timer_finished"

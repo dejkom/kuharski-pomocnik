@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import html
 import json
 import re
@@ -408,6 +409,139 @@ async def async_search_recipes(
         resp.raise_for_status()
         raw_html = await resp.text()
     return parse_search_html(raw_html, limit=limit)
+
+
+_MNTL_CARD_RE = re.compile(
+    r'<a\b([^>]*\bmntl-document-card\b[^>]*)>(.*?)</a>',
+    re.IGNORECASE | re.DOTALL,
+)
+_MNTL_TITLE_RE = re.compile(
+    r'class=["\'][^"\']*card__title-text[^"\']*["\'][^>]*>(.*?)</span>',
+    re.IGNORECASE | re.DOTALL,
+)
+_MNTL_IMG_RE = re.compile(
+    r'(?:data-src|src)=["\'](https://[^"\']+)["\']',
+    re.IGNORECASE,
+)
+
+
+def parse_mntl_search_html(
+    raw_html: str, source_host: str, limit: int = 8
+) -> list[dict[str, Any]]:
+    """Parse search result cards from Serious Eats / Allrecipes (Dotdash Meredith)."""
+    results: list[dict[str, Any]] = []
+    seen_urls: set[str] = set()
+
+    for match in _MNTL_CARD_RE.finditer(raw_html):
+        attrs, body = match.group(1), match.group(2)
+        href_m = re.search(r'href=["\'](https://[^"\']+)["\']', attrs, re.IGNORECASE)
+        if not href_m:
+            continue
+        url = href_m.group(1).strip()
+        if url in seen_urls:
+            continue
+        seen_urls.add(url)
+
+        title_m = _MNTL_TITLE_RE.search(body)
+        title = strip_html(title_m.group(1)) if title_m else ""
+        if not title:
+            continue
+
+        img_m = _MNTL_IMG_RE.search(body)
+        image = img_m.group(1).strip() if img_m else ""
+        slug = url.rstrip("/").rsplit("/", 1)[-1] or "recipe"
+
+        results.append(
+            {
+                "id": slug,
+                "url": url,
+                "title": title,
+                "image": image,
+                "category": source_host,
+                "source": source_host,
+            }
+        )
+        if len(results) >= limit:
+            break
+
+    return results
+
+
+async def _async_search_mntl(
+    session: aiohttp.ClientSession, base_url: str, source_host: str, query: str, limit: int = 8
+) -> list[dict[str, Any]]:
+    url = f"{base_url}/search?q={quote_plus(query.strip())}"
+    headers = {
+        **DEFAULT_HEADERS,
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    }
+    async with session.get(
+        url, headers=headers, timeout=aiohttp.ClientTimeout(total=12)
+    ) as resp:
+        resp.raise_for_status()
+        raw_html = await resp.text()
+    return parse_mntl_search_html(raw_html, source_host, limit=limit)
+
+
+async def async_search_seriouseats(
+    session: aiohttp.ClientSession, query: str, limit: int = 8
+) -> list[dict[str, Any]]:
+    """Search seriouseats.com for recipes."""
+    return await _async_search_mntl(
+        session, "https://www.seriouseats.com", "seriouseats.com", query, limit=limit
+    )
+
+
+async def async_search_allrecipes(
+    session: aiohttp.ClientSession, query: str, limit: int = 8
+) -> list[dict[str, Any]]:
+    """Search allrecipes.com for recipes."""
+    return await _async_search_mntl(
+        session, "https://www.allrecipes.com", "allrecipes.com", query, limit=limit
+    )
+
+
+async def async_search_multi(
+    session: aiohttp.ClientSession,
+    query: str,
+    sources: list[str] | None = None,
+    limit: int = 12,
+) -> list[dict[str, Any]]:
+    """Search across all enabled recipe sources concurrently and interleave results."""
+    enabled = [s for s in (sources or ["okusno"]) if s in ("okusno", "seriouseats", "allrecipes")]
+    if not enabled:
+        enabled = ["okusno"]
+
+    per_source_limit = limit if len(enabled) == 1 else max(6, limit // len(enabled) + 2)
+    tasks = []
+    for src in enabled:
+        if src == "okusno":
+            tasks.append(async_search_recipes(session, query, limit=per_source_limit))
+        elif src == "seriouseats":
+            tasks.append(async_search_seriouseats(session, query, limit=per_source_limit))
+        elif src == "allrecipes":
+            tasks.append(async_search_allrecipes(session, query, limit=per_source_limit))
+
+    batches = await asyncio.gather(*tasks, return_exceptions=True)
+    lists: list[list[dict[str, Any]]] = [
+        b for b in batches if isinstance(b, list) and b
+    ]
+
+    combined: list[dict[str, Any]] = []
+    seen_urls: set[str] = set()
+    idx = 0
+    while len(combined) < limit and any(idx < len(lst) for lst in lists):
+        for lst in lists:
+            if idx < len(lst):
+                item = lst[idx]
+                if item["url"] not in seen_urls:
+                    seen_urls.add(item["url"])
+                    combined.append(item)
+                    if len(combined) >= limit:
+                        break
+        idx += 1
+
+    return combined
 
 
 async def async_fetch_recipe(
